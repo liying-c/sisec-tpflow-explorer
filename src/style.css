@@ -51,8 +51,8 @@ body {
   font-family: -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
   line-height: 1.55;
 }
-main { max-width: 960px; margin: 0 auto; padding: 32px 16px 56px; }
-header h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -0.01em; }
+main { max-width: 960px; margin: 0 auto; padding: 20px 16px 56px; }
+header h1 { font-size: clamp(1.45rem, 3.2vw, 1.8rem); margin: 0 0 6px; letter-spacing: -0.01em; }
 header p { margin: 0; color: var(--text-secondary); }
 .meta { font-size: 0.85rem; color: var(--text-muted); margin-top: 6px; }
 a { color: var(--series-1); }
@@ -163,3 +163,21 @@ footer code, .meta code { font-size: 0.85em; }
 .glossary strong { color: var(--text-primary); }
 .check { font-size: 0.85rem; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px; }
 details.panel figure:first-of-type { margin-top: 14px; }
+
+/* 導覽沿用各圖的字型、色階和明暗模式。 */
+.masthead { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center;
+  gap: 8px; margin-bottom: 12px; color: var(--text-secondary); font-size: .87rem; font-weight: 600; }
+.masthead .stage-nav { margin: 0; font-weight: 400; }
+@media (min-width: 826px) and (max-height: 800px) {
+  main { padding-top: 12px; }
+  .masthead { margin-bottom: 5px; }
+  header h1 { font-size: 1.55rem; margin-bottom: 3px; }
+}
+@media (max-width: 620px) {
+  main { padding: 16px 12px 32px; }
+  .stage-nav a { font-size: .76rem; padding: 3px 6px; }
+  header p, .stage-lead { font-size: .9rem; }
+  details.panel { overflow-x: auto; }
+  .control-group { min-width: 0; }
+  .control-group .seg, .view-tools .seg { flex-wrap: wrap; }
+}

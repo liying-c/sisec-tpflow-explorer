@@ -30,8 +30,8 @@ function toggleCat(key) {
       </div>
     </div>
     <div class="control-group">
-      <span class="control-label">Stem</span>
-      <div class="seg" role="radiogroup" aria-label="stem">
+      <span class="control-label">分離目標</span>
+      <div class="seg" role="radiogroup" aria-label="分離目標">
         <button v-for="t in TARGETS" :key="t.key" type="button" role="radio"
           :aria-checked="target === t.key" :class="{ on: target === t.key }"
           @click="target = t.key">{{ t.name }}</button>

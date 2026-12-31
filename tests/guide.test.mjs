@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { csvParse, median } from 'd3'
+import { EXAMPLES, compareSong, countChanges, guideLayout, leader, rankOf } from '../src/guide.js'
+
+const rows = csvParse(readFileSync(new URL('../public/data/scores_track.csv', import.meta.url), 'utf8'))
+  .filter(row => row.target === 'vocals')
+const byTrack = new Map()
+for (const row of rows) {
+  if (!byTrack.has(row.track_id)) byTrack.set(row.track_id, new Map())
+  byTrack.get(row.track_id).set(row.system, row)
+}
+const raw = (system, track, metric) => {
+  const field = byTrack.get(track)?.get(system)?.[metric]
+  return field ? Number(field) : NaN
+}
+const songs = [...byTrack.keys()].map(id => compareSong(raw, id))
+const layout = guideLayout([['SDR', 'SIR'], ['SAR', 'ISR']])
+
+test('上排固定兩個問題，下排按實際分群配對，與群組回傳順序無關', () => {
+  assert.deepEqual(layout, { order: ['SIR', 'SAR', 'SDR', 'ISR'], paired: true })
+  assert.deepEqual(guideLayout([['ISR', 'SAR'], ['SIR', 'SDR']]), layout)
+  assert.deepEqual(guideLayout([['SDR', 'SAR'], ['ISR', 'SIR']]).order, ['SIR', 'SAR', 'ISR', 'SDR'])
+})
+
+test('分群未載入、三加一、上排同群時，都不標示直欄同群', () => {
+  for (const groups of [[], [['SIR'], ['SDR', 'SAR', 'ISR']], [['SIR', 'SAR'], ['SDR', 'ISR']]]) {
+    assert.deepEqual(guideLayout(groups), { order: layout.order, paired: false })
+  }
+})
+
+test('每個指標各自排名，MIX 是每首歌的未分離基準', () => {
+  const anchor = [...new Set(rows.map(row => row.system))].map(system => ({
+    system, ...Object.fromEntries(layout.order.map(m => [m, median([...byTrack.keys()], t => raw(system, t, m))])),
+  }))
+  assert.equal(anchor.length, 31)
+  assert.deepEqual(layout.order.map(m => rankOf(anchor, 'MIX', m)), [30, 1, 25, 29])
+  assert.equal(rankOf(anchor, 'REP1', 'ISR'), 6)
+  assert.equal(rankOf(anchor, 'HPLP', 'ISR'), 1)
+  assert.ok(songs.every(s => layout.order.every(m => Number.isFinite(s[m].mix))))
+  assert.equal(new Set(EXAMPLES.map(t => compareSong(raw, t).SIR.mix)).size, 3)
+})
+
+test('三首示範在相同位置顯示不同的領先組合，直接用原始分數比較', () => {
+  const results = EXAMPLES.map(id => compareSong(raw, id))
+  assert.deepEqual(results.map(s => layout.order.map(key => s[key].winner).join('')), ['BAAA', 'BBBB', 'ABBB'])
+  assert.deepEqual(results[0].SIR, { a: 15.154, b: 20.165, mix: -2.038, winner: 'B' })
+  assert.equal(leader(3.001, 3.002), 'B')
+})
+
+test('分開核對上排和兩個直欄的換人領先次數', () => {
+  assert.deepEqual(countChanges(songs, 'SIR', 'SAR'), { changed: 17, total: 50 })
+  assert.deepEqual(countChanges(songs, 'SIR', 'SDR'), { changed: 11, total: 50 })
+  assert.deepEqual(countChanges(songs, 'SAR', 'ISR'), { changed: 16, total: 50 })
+})
+
+test('篩選、同分與缺值不會產生虛假的領先者或名次', () => {
+  const anchor = [{ system: 'A', SIR: 2 }, { system: 'B', SIR: 2 }, { system: 'X', SIR: NaN }]
+  assert.equal(rankOf(anchor, 'B', 'SIR'), 1)
+  assert.equal(rankOf(anchor, 'X', 'SIR'), null)
+  assert.equal(rankOf(anchor, 'MIX', 'SIR'), null)
+  assert.equal(leader(2, 2), '=')
+  assert.equal(leader(2, NaN), null)
+  const missing = compareSong(() => NaN, '')
+  const tie = compareSong(() => 2, '')
+  assert.deepEqual(countChanges([missing, tie], 'SIR', 'SDR'), { changed: 0, total: 0 })
+})
