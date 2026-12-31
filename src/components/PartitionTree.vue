@@ -1,88 +1,142 @@
 <script setup>
-// 階段 4：分割樹（仿 TPFlow 的 Tree View）。每張卡片是一塊子張量；
-// 長條 = rank-one 摘要沒解釋到的比例（越短代表摘要越忠實）。點卡片選取，最多三塊並排比較。
-import { ref, onMounted, watch } from 'vue'
-import * as d3 from 'd3'
-import { showTip, moveTip, hideTip } from '../tooltip.js'
+import { computed, ref, watch } from 'vue'
+import { AXES, UNITS, tone } from '../partitions.js'
 
 const props = defineProps({
-  // [{ id, parentId, depth, label, sizes: '31 個系統 × 50 首歌 × 4 個指標', unexplained: 0–1, splitLabel: '依曲目分成 3 群' | '', note: '' }]
-  nodes: { type: Array, required: true },
-  tags: { type: Object, required: true },     // Map: node id → 'A' | 'B' | 'C'
-  focusId: { type: Number, default: -1 },
+  root: Object, nodes: Array, focus: Object, label: Function, busy: Boolean, compare: Array, profile: Boolean,
+  activeTrack: Number, activeMetric: Number, activeTools: Array,
 })
-const emit = defineEmits(['pick'])
-
-const host = ref(null)
-const W = 880
-const CARD_W = 232
-const CARD_H = 62
-const GAP_Y = 12
-
-function draw() {
-  const el = host.value
-  if (!el) return
-  d3.select(el).selectAll('*').remove()
-  if (!props.nodes.length) return
-
-  const root = d3.stratify().id(d => d.id).parentId(d => d.parentId)(props.nodes)
-  const depth = root.height
-  const colW = depth ? Math.min(300, (W - CARD_W) / depth) : 0
-  d3.tree().nodeSize([CARD_H + GAP_Y, colW]).separation(() => 1)(root)
-  const xs = root.descendants().map(d => d.x)
-  const top = d3.min(xs), H = d3.max(xs) - top + CARD_H + 8
-  const svg = d3.select(el).append('svg').attr('viewBox', [0, 0, W, H])
-    .attr('role', 'img').attr('aria-label', '分割樹：每個節點是一塊資料，長條是摘要沒解釋到的比例')
-  const px = d => d.y, py = d => d.x - top + 4
-
-  svg.append('g').selectAll('path').data(root.links()).join('path')
-    .attr('d', l => {
-      const x0 = px(l.source) + CARD_W, y0 = py(l.source) + CARD_H / 2, x1 = px(l.target), y1 = py(l.target) + CARD_H / 2
-      const mx = (x0 + x1) / 2
-      return `M${x0},${y0}C${mx},${y0} ${mx},${y1} ${x1},${y1}`
-    })
-    .style('fill', 'none').style('stroke', 'var(--text-muted)').style('stroke-opacity', 0.6).style('stroke-width', 1.2)
-
-  const maxU = Math.max(0.05, d3.max(props.nodes, d => d.unexplained))
-  const bar = d3.scaleLinear().domain([0, maxU]).range([0, CARD_W - 98])
-
-  const g = svg.append('g').selectAll('g').data(root.descendants(), d => d.id).join('g')
-    .attr('transform', d => `translate(${px(d)},${py(d)})`)
-    .style('cursor', 'pointer')
-    .on('click', (e, d) => emit('pick', d.data.id))
-    .on('pointerenter', (e, d) => showTip(e, `<b>${d.data.label}</b><br>${d.data.sizes}<br>摘要沒解釋到 ${(100 * d.data.unexplained).toFixed(1)}%${d.data.splitLabel ? '<br>' + d.data.splitLabel : ''}<br><span class="tip-muted">點擊選取，最多三塊並排比較</span>`))
-    .on('pointermove', moveTip).on('pointerleave', hideTip)
-
-  g.append('rect').attr('width', CARD_W).attr('height', CARD_H).attr('rx', 6)
-    .style('fill', 'var(--surface-2)')
-    .style('stroke', d => (props.tags.has(d.data.id) ? 'var(--select)' : 'var(--grid)'))
-    .style('stroke-width', d => (d.data.id === props.focusId ? 2.4 : props.tags.has(d.data.id) ? 1.6 : 1))
-
-  g.append('text').attr('x', 10).attr('y', 17).attr('class', 'sys-label').text(d => d.data.label)
-  g.append('text').attr('x', 10).attr('y', 31).attr('class', 'axis-label').text(d => d.data.sizes)
-
-  // 未解釋比例：長條 + 數字
-  g.append('rect').attr('x', 10).attr('y', 39).attr('width', CARD_W - 98).attr('height', 7).attr('rx', 2)
-    .style('fill', 'var(--surface-1)').style('stroke', 'var(--grid)')
-  g.append('rect').attr('x', 10).attr('y', 39).attr('width', d => bar(d.data.unexplained)).attr('height', 7).attr('rx', 2)
-    .style('fill', 'var(--text-secondary)')
-  g.append('text').attr('x', CARD_W - 82).attr('y', 46).attr('class', 'axis-label')
-    .text(d => `未解釋 ${(100 * d.data.unexplained).toFixed(1)}%`)
-  g.append('text').attr('x', 10).attr('y', 57).attr('class', 'axis-label').text(d => d.data.note || d.data.splitLabel)
-
-  // 比較標籤 A / B / C
-  const tagged = g.filter(d => props.tags.has(d.data.id))
-  tagged.append('rect').attr('x', CARD_W - 26).attr('y', 6).attr('width', 18).attr('height', 18).attr('rx', 4)
-    .style('fill', 'var(--text-primary)')
-  tagged.append('text').attr('x', CARD_W - 17).attr('y', 19).attr('text-anchor', 'middle')
-    .style('fill', 'var(--surface-1)').style('font-size', '11.5px').style('font-weight', 700)
-    .text(d => props.tags.get(d.data.id))
+const emit = defineEmits(['select', 'split', 'undo', 'compare', 'restart'])
+const mode = ref(2), k = ref(2)
+const refine = ref(false)
+watch(() => props.focus, n => {
+  refine.value = false
+  mode.value = n.mode ?? [2, 1, 0].find(i => n.idx[i].length >= 2) ?? null
+  k.value = n.children.length || 2
+}, { immediate: true })
+const active = computed(() => props.root.mode)
+const explanation = [
+  '分數起伏相似的版本放在一起。原曲也算一個版本。',
+  '把各工具表現相似的歌放在一起。點組名就能只看這些歌。',
+  '看看哪些評分經常一起變高或變低。',
+]
+const parent = n => props.nodes.find(p => p.path === n.path.slice(0, -1))
+const summary = computed(() => props.focus.children.length ? props.focus : parent(props.focus))
+function stems(n) {
+  const offsets = []
+  for (let a = parent(n), d = 1; a?.path && d < 4; a = parent(a), d++) {
+    if (parent(a).children.at(-1) !== a) offsets.push(-10 - 16 * d)
+  }
+  return offsets
 }
-
-onMounted(draw)
-watch(() => [props.nodes, props.tags, props.focusId], draw, { flush: 'post' })
+const axis = n => parent(n).mode
+const size = n => {
+  const m = n.path ? axis(n) : n.mode ?? 1
+  return n.idx[m].length + ' ' + UNITS[m]
+}
+function contains(node) {
+  if (!node.path) return ''
+  if (!node.idx[1].includes(props.activeTrack) || !node.idx[2].includes(props.activeMetric)) return ''
+  const m = axis(node)
+  if (m === 1) return node.idx[m].includes(props.activeTrack) ? '這首歌' : ''
+  if (m === 2) return node.idx[m].includes(props.activeMetric) ? '這項評分' : ''
+  return props.activeTools.map((index, i) => node.idx[0].includes(index) ? 'AB'[i] : '').filter(Boolean).join('、')
+}
+function chooseAxis(m) {
+  if (active.value === m) emit('select', '')
+  else emit('restart', m, m === 2 ? 2 : 3)
+}
 </script>
 
 <template>
-  <div ref="host" class="chart"></div>
+  <aside class="tree" aria-label="TPFlow 分組樹">
+    <h2>把什麼分組？ <small>TPFlow</small></h2>
+    <div class="switch" role="group" aria-label="從全部資料開始分組">
+      <button v-for="m in [1, 0, 2]" :key="m" :aria-pressed="active === m" :disabled="busy"
+        @click="chooseAxis(m)">{{ AXES[m] }}</button>
+    </div>
+    <p class="aside-note">{{ explanation[active] || '從上方選一項，開始為這批資料分組。' }}</p>
+    <p v-if="nodes.some(n => n.path && n.children.length)" class="aside-note">切換上方的分組方式會從全部資料重新開始。</p>
+    <p v-if="profile" class="compare-note">勾選想並排比較的組別，最多四組。</p>
+    <div class="branches" aria-label="分組結果">
+      <div v-for="n in nodes" :key="n.path" class="branch" :class="{ child: n.path, last: n.path && parent(n).children.at(-1) === n }"
+        :style="{ '--depth': Math.min(4, n.path.length), '--tone': tone(n) }">
+        <i v-for="x in stems(n)" :key="x" class="stem" :style="{ left: x + 'px' }"></i>
+        <input v-if="profile" type="checkbox" :aria-label="'比較' + label(n)" :checked="compare.includes(n.path)"
+          :disabled="compare.includes(n.path) ? compare.length === 1 : compare.length === 4" @change="emit('compare', n.path)" />
+        <button class="node-button" :aria-pressed="n.path === focus.path" :disabled="busy" @click="emit('select', n.path)">
+          <span class="node-line">
+            <strong>{{ n.path ? label(n) : '全部資料' }}</strong>
+            <span v-if="n.path" class="dot" aria-hidden="true"></span>
+          </span>
+          <span class="node-sub">{{ size(n) }}<span v-if="n.mode !== null"> · 依{{ AXES[n.mode] }}分 {{ n.children.length }} 組</span>
+            <em v-if="contains(n)">{{ contains(n) }}</em>
+          </span>
+        </button>
+      </div>
+    </div>
+    <div class="tree-controls">
+      <button :aria-expanded="refine" :disabled="busy" @click="refine = !refine">
+        {{ focus.children.length ? '調整分組' : '繼續分這一組' }} {{ refine ? '−' : '＋' }}
+      </button>
+      <button v-if="root.children.length" :disabled="busy" @click="emit('undo')">合併回去</button>
+    </div>
+    <div v-if="refine" class="refine">
+      <p v-if="focus.children.length">重新分組會取代這一組下面的分支。</p>
+      <label>依
+        <select v-model="mode" aria-label="再分組的依據">
+          <option v-for="(title, i) in AXES" :key="i" :value="i" :disabled="focus.idx[i].length < 2">{{ title }}</option>
+          <option :value="null">自動選擇</option>
+        </select>
+      </label>
+      <label>分成
+        <select v-model="k" aria-label="群數">
+          <option v-for="n in [2,3,4]" :key="n" :value="n" :disabled="mode !== null && focus.idx[mode].length < n">{{ n }} 組</option>
+        </select>
+      </label>
+      <button :disabled="busy || (mode !== null && focus.idx[mode].length < k)" @click="emit('split', mode, k)">{{ focus.children.length ? '重新分組' : '確認分組' }}</button>
+    </div>
+    <slot />
+    <details v-if="summary?.reductions" class="diagnostic">
+      <summary>分組後，摘要準了多少？</summary>
+      <p>把同一批資料分成 {{ summary.children.length }} 組，分別做摘要。相較只用一份摘要，估計誤差減少了</p>
+      <p v-for="r in summary.reductions" :key="r.mode" :class="{ chosen: r.mode === summary.mode }">
+        按{{ AXES[r.mode] }}分　{{ (r.reduction * 100).toFixed(1) }}% {{ r.mode === summary.mode ? '（目前）' : '' }}
+      </p>
+      <p>誤差指摘要跟實際分數的差距，跟工具分離人聲的好壞無關。</p>
+    </details>
+  </aside>
 </template>
+
+<style scoped>
+.tree { padding: 20px; background: var(--side); border-right: 1px solid var(--grid); min-width: 0; }
+.tree h2 { margin: 0 0 10px; font-size: 1rem; }
+.tree h2 small { float:right; font-size:.76rem; color:var(--text-muted); line-height:24px; }
+.diagnostic { margin-top:14px; color:var(--text-secondary); font-size:.8rem; }
+.diagnostic p { margin:6px 0; }
+.diagnostic .chosen { color:var(--accent); font-weight:650; }
+.switch { width: 100%; }
+.switch button { flex: 1; }
+.aside-note, .refine p, .compare-note { color: var(--text-secondary); font-size: .83rem; line-height: 1.65; margin: 10px 0 14px; }
+.compare-note { color: var(--accent); }
+.branches { max-height: 425px; overflow: auto; padding: 3px; margin: 0 -3px; }
+.branch { display:flex; gap: 4px; align-items: center; margin-left: calc(var(--depth) * 16px); position: relative; }
+.branch.child { padding-top: 7px; }
+.child::before { content:''; position:absolute; left:-10px; top:0; height:55%; width:10px;
+  border-left: 1px solid var(--connector); border-bottom: 1px solid var(--connector); border-radius: 0 0 0 5px; }
+.child:not(.last)::after, .stem { content:''; position:absolute; left:-10px; top:0; height:100%; border-left:1px solid var(--connector); pointer-events:none; }
+.node-button { text-align: left; flex: 1; min-width: 0; padding: 9px 11px; border-radius: 8px; border-left: 3px solid var(--tone); }
+.node-button[aria-pressed=true] { border-color:var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background:var(--tint); }
+.node-line, .node-sub { display:flex; justify-content: space-between; gap: 5px; align-items: center; }
+.node-line strong { overflow-wrap:anywhere; font-size: .87rem; }
+.node-sub { font-size:.77rem; color:var(--text-secondary); margin-top:3px; flex-wrap: wrap; }
+.node-sub em { margin-left: auto; color:var(--accent); font-size:.72rem; font-style:normal; font-weight:600; }
+.tree-controls, .refine { display:flex; align-items:center; gap:6px; margin-top:12px; flex-wrap:wrap; }
+.tree-controls button { font-size:.78rem; padding:5px 8px; }
+.refine { font-size: .8rem; padding-bottom:6px; }
+.refine p { margin:0; }
+.refine select { max-width:110px; font-size:.8rem; }
+@media (max-width:800px) {
+  .tree { border:0; border-top:1px solid var(--grid); padding:16px; }
+}
+</style>

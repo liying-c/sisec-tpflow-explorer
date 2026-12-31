@@ -1,101 +1,105 @@
 <script setup>
-// 階段 4：區塊模式圖（仿 TPFlow 的並列長條圖）。每個維度一組長條，選取的區塊並排。
-// 長條 = rank-one 摘要對該元素的平均重建值（百分位）；鬚線 = 原始資料相對於摘要的偏差（Q1–Q3，圓點為中位數）。
-import { ref, onMounted, watch } from 'vue'
-import * as d3 from 'd3'
-import { CATEGORY } from '../series.js'
-import { showTip, moveTip, hideTip } from '../tooltip.js'
-
+// 分群模型的摘要和偏差來自被勾選的節點。所有節點沿用同一個 0–100 刻度。
+import { ref, computed, watch } from 'vue'
+import { LABELS } from '../guide.js'
+import { AXES, biggestGap, comparableSystems, tone } from '../partitions.js'
 const props = defineProps({
-  // [{ tag: 'A', label, modes: [ Map(key → { model, q1, med, q3 }) × 3 ] }]
-  panels: { type: Array, required: true },
-  // 每個維度的列：[{ name: '系統', rows: [{ key, label, category? }] }, ...]，順序即顯示順序
-  modes: { type: Array, required: true },
-  selected: { type: Object, required: true },       // Set of system
-  selectedTrack: { type: String, default: '' },
+  stage: Object, profiles: Array, label: Function, tools: Array, song: Object, metric: String, mode: Number,
 })
-const emit = defineEmits(['select', 'selectTrack'])
-
-const host = ref(null)
-const W = 880
-const ML = 150
-const HEAD = 34
-const GAP = 26
-
-function draw() {
-  const el = host.value
-  if (!el) return
-  d3.select(el).selectAll('*').remove()
-  if (!props.panels.length) return
-  const np = props.panels.length
-  const colW = (W - ML - 8) / np
-  const rowH = m => (m.rows.length > 40 ? 9 : m.rows.length > 10 ? 11 : 18)
-  const heights = props.modes.map(m => HEAD + m.rows.length * rowH(m))
-  const H = d3.sum(heights) + GAP * (props.modes.length - 1) + 8
-  const svg = d3.select(el).append('svg').attr('viewBox', [0, 0, W, H])
-    .attr('role', 'img').attr('aria-label', '各區塊在系統、曲目、指標三個維度上的摘要長條圖')
-  const x = d3.scaleLinear().domain([0, 1]).range([0, colW - 28])
-
-  let y0 = 0
-  props.modes.forEach((mode, mi) => {
-    const rh = rowH(mode)
-    const g = svg.append('g').attr('transform', `translate(0,${y0})`)
-    g.append('text').attr('x', 2).attr('y', 14).attr('class', 'head on').text(`${mode.name}維度`)
-    g.append('text').attr('x', 2).attr('y', 27).attr('class', 'axis-label').text(`${mode.rows.length} 列`)
-
-    props.panels.forEach((p, pi) => {
-      const gx = ML + pi * colW
-      g.append('text').attr('x', gx).attr('y', 14).attr('class', 'head on').text(`${p.tag}　${p.label}`)
-      // 0 / 50 / 100 百分位的刻度線
-      for (const t of [0, 0.5, 1]) {
-        g.append('line').attr('x1', gx + x(t)).attr('x2', gx + x(t)).attr('y1', HEAD - 4).attr('y2', HEAD + mode.rows.length * rh)
-          .style('stroke', 'var(--grid)').style('stroke-dasharray', t === 0 ? null : '2 3')
-        g.append('text').attr('x', gx + x(t)).attr('y', HEAD - 7).attr('text-anchor', 'middle').attr('class', 'axis-label')
-          .style('font-size', '9px').text(t * 100)
-      }
-    })
-
-    const row = g.append('g').selectAll('g').data(mode.rows, d => d.key).join('g')
-      .attr('transform', (d, i) => `translate(0,${HEAD + i * rh})`)
-    const isSel = d => (mi === 0 ? props.selected.has(d.key) : mi === 1 ? d.key === props.selectedTrack : false)
-    row.append('rect').attr('x', 0).attr('y', 0).attr('width', W - 4).attr('height', rh).attr('rx', 2)
-      .attr('class', d => (isSel(d) ? 'row-bg selected' : 'row-bg'))
-      .style('cursor', mi < 2 ? 'pointer' : 'default')
-      .on('click', (e, d) => { if (mi === 0) emit('select', d.key); else if (mi === 1) emit('selectTrack', d.key) })
-    if (mi === 0) row.append('rect').attr('x', 4).attr('y', rh / 2 - 4).attr('width', 8).attr('height', 8).attr('rx', 2)
-      .style('fill', d => CATEGORY[d.category].color).style('pointer-events', 'none')
-    row.append('text').attr('x', mi === 0 ? 16 : 4).attr('y', rh / 2 + 3.5).attr('class', 'sys-label small')
-      .style('font-weight', d => (isSel(d) ? 700 : 500)).style('pointer-events', 'none')
-      .text(d => (d.label.length > 24 ? d.label.slice(0, 23) + '…' : d.label))
-
-    props.panels.forEach((p, pi) => {
-      const gx = ML + pi * colW
-      const cell = row.append('g').attr('transform', `translate(${gx},0)`)
-        .datum(d => ({ row: d, s: p.modes[mi].get(d.key) })).filter(d => d.s)
-        .style('pointer-events', 'all')
-        .on('pointerenter', (e, d) => showTip(e, `<b>${d.row.label}</b> · 區塊 ${p.tag}<br>摘要：第 ${(100 * d.s.model).toFixed(0)} 百分位<br>實際偏差 中位數 ${(100 * d.s.med).toFixed(0)}，Q1–Q3 ${(100 * d.s.q1).toFixed(0)} ～ ${(100 * d.s.q3).toFixed(0)}（百分位點）`))
-        .on('pointermove', moveTip).on('pointerleave', hideTip)
-      cell.append('rect').attr('x', 0).attr('y', 1).attr('height', rh - 2).attr('rx', 1.5)
-        .attr('width', d => Math.max(0, x(Math.min(1, d.s.model))))
-        .style('fill', d => (mi === 0 ? CATEGORY[d.row.category].color : 'var(--text-muted)'))
-        .style('fill-opacity', 0.85)
-      // 偏差鬚線：摘要值 + Q1 到 摘要值 + Q3
-      const clamp = v => x(Math.max(0, Math.min(1, v)))
-      cell.append('line').attr('y1', rh / 2).attr('y2', rh / 2)
-        .attr('x1', d => clamp(d.s.model + d.s.q1)).attr('x2', d => clamp(d.s.model + d.s.q3))
-        .style('stroke', 'var(--text-primary)').style('stroke-width', 1)
-      cell.append('circle').attr('cy', rh / 2).attr('r', rh > 12 ? 2.4 : 1.7)
-        .attr('cx', d => clamp(d.s.model + d.s.med))
-        .style('fill', 'var(--text-primary)')
-    })
-    y0 += heights[mi] + GAP
-  })
+const emit = defineEmits(['pick'])
+const axis = ref(2)
+const deviations = ref(false)
+watch(() => props.mode, m => { axis.value = m === 2 ? 0 : 2 }, { immediate:true })
+const scale = x => Math.max(0, Math.min(100, 100 * x)) + '%'
+function title(i) {
+  if (axis.value === 0) return props.stage.systems[i].system === 'MIX' ? '原曲' : props.stage.systems[i].system
+  if (axis.value === 1) return props.stage.tracks[i].title
+  return LABELS[props.stage.metrics[i]]
 }
-
-onMounted(draw)
-watch(() => [props.panels, props.modes, props.selected, props.selectedTrack], draw, { flush: 'post' })
+const rows = computed(() => {
+  const m = axis.value
+  const clickable = props.profiles.map(p => new Set(comparableSystems(p.idx[0].map(i => props.stage.systems[i]))))
+  const all = new Set(props.profiles.flatMap(p => p.idx[m]))
+  return [...all].sort((a,b) => a-b).map(i => {
+    const current = m === 0 ? props.tools.includes(props.stage.systems[i].system) : m === 1
+      ? props.stage.tracks[i].track_id === props.song.track_id : props.stage.metrics[i] === props.metric
+    return { i, title:title(i), current, cells:props.profiles.map((node, column) => {
+      const values = node.summary.modes[m]
+      const j = values.index.indexOf(i)
+      if (j < 0) return null
+      const v = values.model[j]
+      const disabled = m === 0 && props.stage.systems[i].system !== 'MIX' && !clickable[column].has(props.stage.systems[i])
+      return { node, v, disabled, q1: v + values.q1[j], q3: v + values.q3[j], med: v + values.med[j] }
+    }) }
+  })
+})
+const gap = computed(() => biggestGap(rows.value))
+const common = computed(() => rows.value.some(row => row.cells.every(Boolean)))
 </script>
 
 <template>
-  <div ref="host" class="chart"></div>
+  <section class="profile">
+    <div class="finding" role="status">
+      <h2 v-if="gap">各組共有的{{ AXES[axis] }}裡，「{{ gap.row.title }}」的估計分數差距最大，從 {{ gap.min }} 到 {{ gap.max }}。</h2>
+      <h2 v-else-if="profiles.length === 1">正在看「{{ label(profiles[0]) }}」。在分組樹多勾一組，就能並排比較。</h2>
+      <h2 v-else-if="!common">這幾組沒有共同的{{ AXES[axis] }}。換個角度比較看看。</h2>
+      <h2 v-else>各組共有的{{ AXES[axis] }}，估計值四捨五入後都相同。</h2>
+      <span>每欄是樹上打勾的一組。長條越長，這組的估計分數越高。點長條進入該組，看單曲名次。<template v-if="axis === 0">點參賽工具會把它換到 A。</template></span>
+    </div>
+    <div class="selectors">
+      <div class="switch" role="group" aria-label="摘要維度">
+        <button v-for="(name,i) in AXES" :key="i" :aria-pressed="axis === i" @click="axis = i">按{{ name }}看</button>
+      </div>
+      <label><input v-model="deviations" type="checkbox"> 看估計誤差</label>
+    </div>
+    <p v-if="deviations" class="minor">細線表示把中間一半的實際偏差加回估計值後的範圍，黑點是加回偏差中位數的位置。線越長，組內差異越大。</p>
+    <div class="table-wrap">
+      <table :style="{ minWidth: (100 + profiles.length * 118) + 'px' }">
+        <thead><tr>
+          <th>{{ AXES[axis] }}</th>
+          <th v-for="n in profiles" :key="n.path" :style="{ '--tone': tone(n) }">
+            <i class="dot"></i> {{ label(n) }}
+            <small v-if="deviations">未解釋 {{ (100 * n.summary.unexplained).toFixed(1) }}%</small>
+          </th>
+        </tr></thead>
+        <tbody>
+          <tr v-for="row in rows" :key="row.i" :class="{ current:row.current }">
+            <th scope="row">{{ row.title }}<small v-if="row === gap?.row">最大差距</small></th>
+            <td v-for="(c, j) in row.cells" :key="j">
+              <button v-if="c" :style="{ '--tone': tone(c.node) }" :aria-label="label(c.node) + ' ' + row.title + ' ' + Math.round(100*c.v)"
+                :disabled="c.disabled" :title="c.disabled ? '這是利用已知答案算出的參考版本' : ''"
+                @click="emit('pick', axis, row.i, c.node)">
+                <span class="bar"><i :style="{ width: scale(c.v) }"></i>
+                  <template v-if="deviations">
+                    <b :style="{ left: scale(c.q1), right: scale(1-c.q3) }"></b>
+                    <em :style="{ left: scale(c.med) }"></em>
+                  </template>
+                </span>
+                {{ Math.round(100 * c.v) }}
+              </button>
+              <span v-else>—</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="minor">數字是分群模型估計的平均百分位。「—」表示這組沒有該項目。底色標出你選的{{ AXES[axis] }}。</p>
+  </section>
 </template>
+
+<style scoped>
+.table-wrap { overflow:auto; max-height:310px; margin-top:8px; }
+thead th { position:sticky; top:0; background:var(--surface-1); z-index:1; }
+tbody th { width:100px; overflow-wrap:anywhere; }
+small { display:block; }
+tbody small { color:var(--accent); }
+button { font-size:.79rem; }
+td button { display:flex; align-items:center; gap:6px; width:100%; padding:4px; background:transparent; border:1px solid transparent; }
+td button:enabled:hover { border-color:var(--tone); }
+td button:disabled { opacity:1; }
+.current { background:var(--tint); }
+.bar { flex:1; position:relative; display:block; height:10px; background:var(--grid); }
+.bar i { display:block; height:100%; background:var(--tone); }
+.bar b, .bar em { position:absolute; top:50%; height:1.5px; background:#101923; box-shadow:0 0 0 .6px white; }
+.bar em { border-radius:50%; width:6px; height:6px; transform:translate(-50%, -50%); }
+</style>

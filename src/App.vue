@@ -1,612 +1,216 @@
 <script setup>
-import { ref, shallowRef, computed, watch, onMounted, nextTick } from 'vue'
-import * as d3 from 'd3'
-import ControlBar from './components/ControlBar.vue'
-import Leaderboard from './components/Leaderboard.vue'
-import MethodMap from './components/MethodMap.vue'
-import DominanceGraph from './components/DominanceGraph.vue'
-import TrackHeatmap from './components/TrackHeatmap.vue'
-import Timeline from './components/Timeline.vue'
-import MetricAnchor from './components/MetricAnchor.vue'
-import SmallMultiples from './components/SmallMultiples.vue'
-import ClusterHeatmap from './components/ClusterHeatmap.vue'
-import PartitionTree from './components/PartitionTree.vue'
-import PatternBars from './components/PatternBars.vue'
-import { api, loadFrames } from './api.js'
-import { latest } from './latest.js'
-import { TOOLS } from './guide.js'
-import { CATEGORIES, CATEGORY, METRICS, TARGETS, MODE_NAMES, MODE_UNITS } from './series.js'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { loadFrames } from './api.js'
+import { useExplorer } from './useExplorer.js'
+import { EXAMPLES, LABELS, leader } from './guide.js'
+import { PREFERENCES } from './partitions.js'
+import { CATEGORIES } from './series.js'
 import { tip } from './tooltip.js'
+import PartitionTree from './components/PartitionTree.vue'
+import GroupLens from './components/GroupLens.vue'
+import SmallMultiples from './components/SmallMultiples.vue'
+import Timeline from './components/Timeline.vue'
+import PatternBars from './components/PatternBars.vue'
 
-// 這個檔只管狀態與畫面；統計、張量、圖論的計算都在後端（backend/sisec），透過 api.js 取得結果。
-const ALPHA = 0.05
-const isNum = v => typeof v === 'number' && Number.isFinite(v)
-
-// ---------- 狀態 ----------
-const loading = ref(true)
-const error = ref('')
-const metric = ref('SDR')
-const target = ref('vocals')
-const cats = ref(new Set(CATEGORIES.map(c => c.key)))
-const selected = ref(new Set())
-const selectedTrack = ref('')
-const frames = ref(null)
-const framesUnavailable = ref(false)
-const dark = ref(window.matchMedia('(prefers-color-scheme: dark)').matches)
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => { dark.value = e.matches })
-
-// 網址參數：?m=SDR&s=vocals&c=supervised,blind&sel=TAK2,UHL3&t=track-id
-const q = new URLSearchParams(location.search)
-const guideRow = ref(q.get('row') || 'MIX')
-if (METRICS.some(m => m.key === q.get('m'))) metric.value = q.get('m')
-if (TARGETS.some(t => t.key === q.get('s'))) target.value = q.get('s')
-if (q.get('c')) { const c = new Set(q.get('c').split(',').filter(k => CATEGORY[k])); if (c.size) cats.value = c }
-if (q.get('sel')) selected.value = new Set(q.get('sel').split(',').filter(Boolean))
-if (q.get('t')) selectedTrack.value = q.get('t')
-
-// ---------- 後端回應 ----------
-const meta = shallowRef(null)   // { systems, tracks }
-const ov = shallowRef(null)     // 階段 1：{ metric, target, ...overview }，一個指標、一個 stem
-const st = shallowRef(null)     // 階段 2–4：人聲的列、欄、百分位
-const cl = shallowRef(null)     // 圖 6：{ metric, order, merges, labels }
-const busy = ref(0)             // 進行中的請求數
-const failures = ref({})        // 請求種類 → 錯誤訊息；各管各的，一種請求成功不會清掉另一種的錯誤
-const apiError = computed(() => Object.values(failures.value)[0] ?? '')
-const describe = e => `無法連上計算伺服器（${e.message}）。若伺服器剛喚醒，請稍候重新整理。`
-const scope = () => ({ categories: [...cats.value] })
-
-// 執行一個請求並維護「計算中」與錯誤訊息。kind 是請求的種類（overview、stage…）。
-// 失敗時保留上一次的畫面；strict 時改為往外丟（首次載入用）。
-async function call(kind, task, strict = false) {
-  busy.value++
-  try {
-    const result = await task()
-    const { [kind]: _, ...rest } = failures.value
-    failures.value = rest
-    return result
-  } catch (e) {
-    if (strict) throw e
-    failures.value = { ...failures.value, [kind]: describe(e) }
-  } finally {
-    busy.value--
+const {
+  stage, root, path, focus, nodes, groups, groupMode, label, select, split, undo, reset, load,
+  compare, toggleCompare, profiles, slice, scores, view, track, song, metric, tools, visibleMetrics, toolChoices,
+  chooseMetric, chooseTool, chooseTrack, localPair, busy, error, info,
+} = useExplorer()
+const tabs = { rank: '看名次', time: '逐秒看', grid: '看所有格子', profile: '比較各組' }
+const examples = computed(() => EXAMPLES.map(id => slice.value.tracks.find(t => t.track_id === id)).filter(Boolean))
+const ranks = computed(() => scores.value.ranking(track.value, metric.value))
+const activeSystems = computed(() => tools.value.map(name => stage.value.systems.findIndex(s => s.system === name)))
+const inGroup = name => slice.value.systems.some(s => s.system === name)
+const rows = computed(() => [...tools.value, 'MIX'].flatMap((system, slot) => {
+  if (!system || !ranks.value.has(system)) return []
+  const isOracle = stage.value.systems.find(s => s.system === system)?.category === 'oracle'
+  const name = system === 'MIX' ? '原曲' : (isOracle ? '參考 ' : '工具 ') + 'AB'[slot]
+  return [{ system, name, slot, color: ['var(--a)', 'var(--b)', 'var(--mix)'][slot], ...ranks.value.get(system) }]
+}))
+const best = computed(() => leader(...tools.value.map(s => scores.value.raw(s, track.value, metric.value))))
+const result = computed(() => {
+  if (best.value === '=') return '這一項，兩個版本平手。'
+  if (!best.value) return '這組沒有兩個可比較的工具。'
+  const winner = rows.value[best.value === 'A' ? 0 : 1].name
+  const phrase = { SIR: '留下的伴奏比較少', SAR: '新添的怪聲比較少', SDR: '的結果更接近單獨錄下的人聲', ISR: '保留的人聲位置比較準' }
+  return winner + ' ' + phrase[metric.value] + '。'
+})
+const lesson = computed(() => {
+  if (tools.value.some(t => !t)) return '選回上層，或改看全部版本。'
+  if (toolChoices.value[0]?.category === 'oracle') return '這裡的 A、B 都利用了已知答案，僅供參考。'
+  if (metric.value === 'SAR' && ranks.value.get('MIX')?.rank === 1) {
+    return '原曲沒有加工，這項拿第一，伴奏卻全都還在。'
   }
-}
-
-const data = computed(() => meta.value && {
-  systemInfo: new Map(meta.value.systems.map(s => [s.system, s])),
-  trackInfo: new Map(meta.value.tracks.map(t => [t.track_id, t])),
+  if (metric.value === 'SIR' && visibleMetrics.value.includes('SAR')) return '但加工也可能產生怪聲。試著換個標準。'
+  return { SIR: '這一項只看還剩多少伴奏。', SAR: '這一項只看處理過程多出來的聲音。', SDR: '這項把漏進來的伴奏、怪聲和聲音失真一起考慮。', ISR: '這項比較人聲在左右聲道的分布和原本有多接近。' }[metric.value]
 })
-
-// ---------- 階段 1：排行、熱圖、方法地圖、優勢圖 ----------
-const fetchOverview = latest(api.overview)
-async function refreshOverview(strict = false) {
-  const query = { metric: metric.value, target: target.value, ...scope() }
-  const r = await call('overview', () => fetchOverview(query), strict)
-  if (r) ov.value = { ...r, metric: query.metric, target: query.target }
-}
-watch([metric, target, cats], () => { if (meta.value) refreshOverview() })
-
-// 圖上標示的指標與 stem 跟著「已經拿到的資料」走，回應還沒到之前不會出現標題與內容不一致
-const viewMetric = computed(() => ov.value?.metric ?? metric.value)
-const viewTarget = computed(() => ov.value?.target ?? target.value)
-
-const trackIndex = computed(() => new Map((ov.value?.trackIds ?? []).map((t, i) => [t, i])))
-const ranking = computed(() => ov.value?.ranking ?? [])
-const leaderboardRows = computed(() => ov.value?.leaderboard ?? [])
-const tracksSorted = computed(() => ov.value?.tracksSorted ?? [])
-const valueAt = (system, trackId) => ov.value?.profiles[system]?.[trackIndex.value.get(trackId)] ?? NaN
-
-// 顏色：單色漸層（藍），低 → 高。深色模式用同一組色階反向，讓「高」是亮的。
-const SEQ_LIGHT = ['#cde2fb', '#86b6ef', '#3987e5', '#1c5cab', '#0d366b']
-const SEQ_DARK = ['#184f95', '#256abf', '#3987e5', '#86b6ef', '#cde2fb']
-const color = computed(() => {
-  const sc = d3.scaleSequential(d3.interpolateRgbBasis(dark.value ? SEQ_DARK : SEQ_LIGHT)).domain(ov.value?.colorDomain ?? [0, 10]).clamp(true)
-  return v => sc(v)
-})
-const textOn = fill => (d3.hsl(fill).l > 0.62 ? '#0b0b0b' : '#ffffff')
-
-const mapPoints = computed(() => (ov.value?.map ?? []).map(p => ({ ...p, info: data.value.systemInfo.get(p.system) })))
-const authorEdges = computed(() => ov.value?.authorEdges ?? [])
-
-// 優勢圖：後端回傳依排行順序的勝場、樣本數、p 值矩陣，這裡包成 (a, b) → 結果 的查表
-const dominance = computed(() => {
-  const d = ov.value?.dominance
-  if (!d) return { win: () => ({ wins: 0, n: 0, rate: NaN, p: 1 }), edges: [], allEdges: 0, layers: new Map() }
-  const at = new Map(d.order.map((s, i) => [s, i]))
-  const win = (a, b) => {
-    const i = at.get(a), j = at.get(b)
-    const wins = d.wins[i][j], n = d.n[i][j]
-    return { wins, n, rate: n ? wins / n : NaN, p: d.p[i][j] }
-  }
-  return { win, edges: d.edges, allEdges: d.allEdges, layers: new Map(Object.entries(d.layers)) }
-})
-
-// 時間線要畫的系統 = 已選取者，否則排行前 5
-const timelineSystems = computed(() => {
-  const picked = ranking.value.filter(r => selected.value.has(r.system))
-  return picked.length ? picked : ranking.value.slice(0, 5)
-})
-const selectedTrackInfo = computed(() => data.value?.trackInfo.get(selectedTrack.value))
-watch([selectedTrack, meta], async ([t, source], _, onCleanup) => {
+const frames = shallowRef(null), frameError = ref(false)
+watch([view, track, stage], async ([v, id, data], prev, onCleanup) => {
   frames.value = null
-  framesUnavailable.value = false
-  if (!t || !source) return
+  frameError.value = false
+  if (!data || v !== 'time' || !data.tracks.some(t => t.track_id === id)) return
   let active = true
   onCleanup(() => { active = false })
   try {
-    const data = await loadFrames(t)
-    if (active) frames.value = data
+    const next = await loadFrames(id)
+    if (active) frames.value = next
   } catch {
-    if (active) framesUnavailable.value = true
+    if (active) frameError.value = true
   }
 }, { immediate: true })
 
-// ================= 階段 2–4：固定看人聲（唯一涵蓋全部 31 個系統的目標） =================
-const metricAt = computed(() => new Map(st.value?.metrics.map((m, i) => [m, i])))
-const range = n => Array.from({ length: n }, (_, i) => i)
-
-// 列與欄固定用人聲 SDR 的排行與曲目難度，不隨控制列的指標改變
-const stageSystems = computed(() => st.value?.systems ?? [])
-const stageTracks = computed(() => st.value?.tracks ?? [])
-const stageReady = computed(() => !!st.value?.ready)
-const stageAt = computed(() => ({
-  system: new Map(stageSystems.value.map((s, i) => [s.system, i])),
-  track: new Map(stageTracks.value.map((t, i) => [t.track_id, i])),
-}))
-const cell = (cube, s, t, m) => cube?.[stageAt.value.system.get(s)]?.[stageAt.value.track.get(t)]?.[metricAt.value.get(m)] ?? NaN
-const pctAt = (s, t, m) => cell(st.value?.pct, s, t, m)   // 百分位 0–1
-const rawAt = (s, t, m) => cell(st.value?.raw, s, t, m)   // dB
-const pctColor = computed(() => {
-  const sc = d3.scaleSequential(d3.interpolateRgbBasis(dark.value ? SEQ_DARK : SEQ_LIGHT)).domain([0, 1]).clamp(true)
-  return v => sc(v)
-})
-
-// 圖 2：指標錨點圖。每個系統在人聲上四個指標的中位數。
-const anchorX = ref('SIR')
-const anchorY = ref('SAR')
-const anchorPoints = computed(() => st.value?.anchor ?? [])
-
-// 圖 6：分群熱圖。分群結果記著它是哪個指標算的，熱圖的格子跟著它走。
-const clusterK = ref(3)
-const clusterMetric = computed(() => cl.value?.metric ?? metric.value)
-const sliceValue = (s, t) => pctAt(s, t, clusterMetric.value)
-const sliceRaw = (s, t) => rawAt(s, t, clusterMetric.value)
-const fetchCluster = latest(api.cluster)
-async function refreshCluster() {
-  if (!stageReady.value) { cl.value = null; return }
-  // 類別用「目前畫面上的列與欄」所屬的那一組，不用控制列的即時值：
-  // 類別剛改、新的列欄還沒回來時，分群的欄順序才不會和熱圖對不上
-  const query = { metric: metric.value, ...st.value.scope }
-  const r = await call('cluster', () => fetchCluster(query))
-  if (r) cl.value = { ...r, metric: query.metric }
+const settings = ref(null), pending = ref([])
+function configure() {
+  pending.value = stage.value.categories.slice()
+  settings.value.showModal()
 }
-watch(metric, refreshCluster)
-
-// 圖 7–8：分割樹。樹的形狀存在前端：每個節點記著它在三個維度上的索引清單，
-// 摘要（未解釋比例、各維度的模型值與偏差）由後端對那一塊子張量算出。
-const tree = shallowRef(null)
-const treeTick = ref(0)
-const focusId = ref(-1)
-const compareIds = ref([])
-const splitMode = ref('auto')   // 'auto' | '0' 系統 | '1' 曲目 | '2' 指標
-const splitK = ref(3)
-const splitting = ref(false)
-const linkHeatmap = ref(true)
-let nodeSeq = 0
-let initialSplit = q.get('p') || ''
-
-const makeNode = (idx, summary, parent = null, label = '全部資料') =>
-  ({ id: nodeSeq++, parent, label, idx, ...summary, children: [], splitMode: null, rec: null })
-function attachChildren(node, result) {
-  node.splitMode = result.mode
-  node.rec = result.reductions          // [{ mode, reduction }]：三個維度各自的誤差降幅
-  node.children = result.children.map((c, i) => makeNode(c.idx, c.summary, node, `${MODE_NAMES[result.mode]}第 ${i + 1} 群`))
+function filter() {
+  settings.value.close()
+  if (pending.value.slice().sort().join() !== stage.value.categories.slice().sort().join()) load(pending.value)
 }
-function unsplit(node) { node.children = []; node.splitMode = null; node.rec = null }
-function flatten(root) {
-  const out = []
-  const walk = (n, depth) => { out.push({ node: n, depth }); n.children.forEach(c => walk(c, depth + 1)) }
-  if (root) walk(root, 0)
-  return out
+function restart(mode, k) {
+  split(mode, k, true)
 }
-
-// 類別改變 → 列與欄改變 → 樹要重建。三件事（列欄、根節點、網址指定的第一次分割）一起取回再一起換上。
-const fetchStage = latest(async query => {
-  const stage = await api.stage(query)
-  if (!stage.ready) return { stage, root: null, scope: query }
-  const full = [stage.systems.length, stage.tracks.length, stage.metrics.length].map(range)
-  const root = makeNode(full, await api.summary({ ...query, idx: full }))
-  root.scope = query
-  // 網址參數 p=<維度><群數>（例如 p=03 = 沿系統切 3 群）：還原根節點的第一次分割
-  const m = /^([012])([234])$/.exec(initialSplit)
-  if (m) {
-    const result = await api.split({ ...query, idx: full, mode: +m[1], k: +m[2] })
-    if (result.ok) attachChildren(root, result)
-  }
-  return { stage, root, scope: query }
-})
-async function refreshStage(strict = false) {
-  const r = await call('stage', () => fetchStage(scope()), strict)
-  if (!r) return
-  st.value = { ...r.stage, scope: r.scope }
-  cl.value = null                        // 舊的分群是照舊的欄順序算的
-  tree.value = r.root
-  focusId.value = r.root ? r.root.id : -1
-  compareIds.value = !r.root ? [] : r.root.children.length ? r.root.children.slice(0, 3).map(c => c.id) : [r.root.id]
-  if (r.root) initialSplit = ''          // 只在第一次建樹時套用，之後切換類別不再重放
-  treeTick.value++
-  refreshCluster()
+function usePoint(name) {
+  if (toolChoices.value.some(s => s.system === name)) chooseTool(0, name)
 }
-watch(cats, () => { if (meta.value) refreshStage() })
-
-onMounted(async () => {
-  try {
-    meta.value = await api.meta()
-    if (!data.value.systemInfo.has(guideRow.value)) guideRow.value = 'MIX'
-    if (selectedTrack.value && !data.value.trackInfo.has(selectedTrack.value)) selectedTrack.value = ''
-    await Promise.all([refreshOverview(true), refreshStage(true)])
-  } catch (e) {
-    error.value = describe(e)
-  } finally {
-    loading.value = false
-    await nextTick()
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
-  }
-})
-
-const flatNodes = computed(() => { treeTick.value; return flatten(tree.value) })
-const nodeById = computed(() => new Map(flatNodes.value.map(f => [f.node.id, f.node])))
-const focusNode = computed(() => nodeById.value.get(focusId.value) || null)
-const sizesText = n => n.idx.map((ix, m) => `${ix.length} ${MODE_UNITS[m]}`).join(' × ')
-const treeCards = computed(() => flatNodes.value.map(({ node, depth }) => {
-  // 反向連結：這一塊包含哪些已選取的系統 / 曲目
-  let note = ''
-  if (node.parent) {
-    // 只在這一塊「沒有涵蓋全部」的維度上標示，否則每張卡片都會寫同樣的字
-    const root = tree.value
-    const inSys = node.idx[0].length < root.idx[0].length ? node.idx[0].filter(i => selected.value.has(stageSystems.value[i].system)).length : 0
-    const inTrack = node.idx[1].length < root.idx[1].length && selectedTrack.value && node.idx[1].some(i => stageTracks.value[i].track_id === selectedTrack.value)
-    const parts = []
-    if (inSys) parts.push(`${inSys} 個選取系統`)
-    if (inTrack) parts.push('選取曲目')
-    if (parts.length) note = '含 ' + parts.join('、')
-  }
-  return {
-    id: node.id, parentId: node.parent ? node.parent.id : null, depth, label: node.label, sizes: sizesText(node),
-    unexplained: node.unexplained, note,
-    splitLabel: node.splitMode !== null ? `依${MODE_NAMES[node.splitMode]}分成 ${node.children.length} 群` : '',
-  }
-}))
-const tags = computed(() => new Map(compareIds.value.map((id, i) => [id, 'ABC'[i]])))
-
-function pickNode(id) {
-  focusId.value = id
-  const cur = compareIds.value
-  if (cur.includes(id)) { if (cur.length > 1) compareIds.value = cur.filter(x => x !== id) }
-  else compareIds.value = [...cur, id].slice(-3)
+function viewItem(axis, key, node) {
+  // 不同分支可包含同一項評分。點長條一定要進入長條所屬的節點。
+  if (focus.value.path !== node.path) select(node.path)
+  if (axis === 1) chooseTrack(stage.value.tracks[key].track_id)
+  if (axis === 2) chooseMetric(stage.value.metrics[key])
+  if (axis === 0) usePoint(stage.value.systems[key].system)
+  view.value = 'rank'
 }
-async function doSplit() {
-  const node = focusNode.value
-  const root = tree.value
-  if (!node || node.children.length || splitting.value) return
-  splitting.value = true
-  try {
-    const mode = splitMode.value === 'auto' ? null : +splitMode.value
-    const result = await call('split', () => api.split({ ...root.scope, idx: node.idx, mode, k: +splitK.value }))
-    // 切不動（ok 為假）就不改樹；等待期間樹被重建或這個節點已被切開時，也丟棄這次結果
-    if (!result?.ok || tree.value !== root || node.children.length) return
-    attachChildren(node, result)
-    compareIds.value = node.children.slice(0, 3).map(c => c.id)
-    treeTick.value++
-  } finally {
-    splitting.value = false
-  }
+function viewTrack(id) {
+  chooseTrack(id)
+  if (view.value === 'profile') view.value = 'rank'
 }
-function undoSplit() {
-  const node = focusNode.value
-  if (!node || splitting.value) return   // 分割還在算的時候不能復原，否則結果會掛到已經拿掉的節點上
-  const target = node.children.length ? node : node.parent
-  if (!target) return
-  unsplit(target)
-  focusId.value = target.id
-  compareIds.value = [target.id]
-  treeTick.value++
+function viewMetric(m) {
+  chooseMetric(m)
+  if (view.value === 'profile') view.value = 'rank'
 }
-const splitReadout = computed(() => {
-  treeTick.value                        // 分割後節點物件不變，要靠這個才會重算
-  const node = focusNode.value
-  const src = node?.rec ? node : node?.parent?.rec ? node.parent : null
-  if (!src) return ''
-  return src.rec.map(r => `依${MODE_NAMES[r.mode]} −${(100 * r.reduction).toFixed(0)}%`).join('、')
-})
-
-// 圖 8：選取區塊在三個維度上的摘要
-//   model  = 摘要對該元素的平均重建值，單位與資料相同（百分位 0–1）
-//   q1/med/q3 = 該元素所有格子「原始 − 重建」的四分位數
-const modeKey = (m, i) => (m === 0 ? stageSystems.value[i].system : m === 1 ? stageTracks.value[i].track_id : st.value.metrics[i])
-const panels = computed(() => {
-  treeTick.value
-  return compareIds.value.map(id => nodeById.value.get(id)).filter(Boolean).map(node => ({
-    tag: tags.value.get(node.id),
-    label: node.parent ? `${node.label} · ${node.idx[node.parent.splitMode].length} ${MODE_UNITS[node.parent.splitMode]}` : node.label,
-    modes: node.modes.map((s, m) => new Map(s.index.map((i, j) => [modeKey(m, i), { index: i, model: s.model[j], q1: s.q1[j], med: s.med[j], q3: s.q3[j], absDev: s.absDev[j] }]))),
-  }))
-})
-const patternModes = computed(() => {
-  const has = (m, key) => panels.value.some(p => p.modes[m].has(key))
-  return [
-    { name: '系統', rows: stageSystems.value.filter(s => has(0, s.system)).map(s => ({ key: s.system, label: s.system, category: s.category })) },
-    { name: '曲目', rows: stageTracks.value.filter(t => has(1, t.track_id)).map(t => ({ key: t.track_id, label: `${t.artist} – ${t.title}` })) },
-    { name: '指標', rows: METRICS.filter(m => has(2, m.key)).map(m => ({ key: m.key, label: `${m.key}　${m.desc.split('：')[0]}` })) },
-  ]
-})
-
-// 連結：分割樹 → 圖 3 曲目熱圖。找離焦點節點最近的「依曲目分割」，把曲目依那次分群排列。
-const linkedTrackGroups = computed(() => {
-  treeTick.value
-  if (!linkHeatmap.value) return null
-  let n = focusNode.value
-  while (n && n.splitMode !== 1) n = n.parent
-  if (!n) return null
-  return n.children.map(c => ({ label: c.label, ids: new Set(c.idx[1].map(i => stageTracks.value[i].track_id)) }))
-})
-const heatmapLayout = computed(() => {
-  const groups = linkedTrackGroups.value
-  if (!groups) return { tracks: tracksSorted.value, groups: [] }
-  const tracks = [], marks = []
-  for (const g of groups) {
-    const members = tracksSorted.value.filter(t => g.ids.has(t.track_id))
-    if (!members.length) continue
-    marks.push({ start: tracks.length, size: members.length, label: g.label })
-    tracks.push(...members)
-  }
-  const rest = tracksSorted.value.filter(t => !groups.some(g => g.ids.has(t.track_id)))
-  if (rest.length) { marks.push({ start: tracks.length, size: rest.length, label: '不在此分割內' }); tracks.push(...rest) }
-  return { tracks, groups: marks }
-})
-// 代表曲：節點內摘要值位於中位數的那一首（由後端選出）
-function jumpToRepresentative() {
-  const node = focusNode.value
-  if (!node) return
-  selectedTrack.value = stageTracks.value[node.representativeTrack].track_id
-}
-
-// 網址同步（放在分割樹之後，因為要讀樹的狀態）
-watch([metric, target, cats, selected, selectedTrack, guideRow, () => treeTick.value], () => {
-  const p = new URLSearchParams()
-  if (metric.value !== 'SDR') p.set('m', metric.value)
-  if (target.value !== 'vocals') p.set('s', target.value)
-  if (cats.value.size !== CATEGORIES.length) p.set('c', [...cats.value].join(','))
-  if (selected.value.size) p.set('sel', [...selected.value].join(','))
-  if (selectedTrack.value) p.set('t', selectedTrack.value)
-  if (guideRow.value !== 'MIX') p.set('row', guideRow.value)
-  const root = tree.value
-  if (root && root.splitMode !== null) p.set('p', `${root.splitMode}${root.children.length}`)
-  history.replaceState(null, '', location.pathname + (p.size ? `?${p}` : '') + location.hash)
-})
-
-// ---------- 操作 ----------
-function compareTime() {
-  target.value = 'vocals'
-  selected.value = new Set([...TOOLS, 'MIX'].filter(s => stageAt.value.system.has(s)))
-}
-function resetCategories() { cats.value = new Set(CATEGORIES.map(c => c.key)) }
-function toggleSelect(system) {
-  const next = new Set(selected.value)
-  next.has(system) ? next.delete(system) : next.add(system)
-  selected.value = next
-}
-function selectTrack(id) { selectedTrack.value = selectedTrack.value === id ? '' : id }
-function clearSelection() { selected.value = new Set(); selectedTrack.value = '' }
-const metricInfo = computed(() => METRICS.find(m => m.key === viewMetric.value))
-const targetInfo = computed(() => TARGETS.find(t => t.key === viewTarget.value))
-const fmt = v => (isNum(v) ? v.toFixed(2) : '–')
 </script>
 
 <template>
   <main>
     <header>
       <div class="masthead">
-        <span>SiSEC 2018　/　人聲分離評測</span>
-        <nav class="stage-nav" aria-label="探索評測">
-          <a href="#stage-2">四圖導覽</a><a href="#stage-1">逐曲查分</a><a v-if="stageReady" href="#stage-3">歌曲分群</a><a v-if="stageReady" href="#stage-4">自己分群</a>
+        <span>SiSEC 2018 <span class="divider">/</span> 人聲分離實驗室</span>
+        <nav>
+          <button v-if="stage" @click="configure">資料與分組原理</button>
+          <button :disabled="busy" @click="reset">回到範例</button>
         </nav>
       </div>
-      <h1>只想留下歌聲，怎樣算分得好？</h1>
-      <p>把同樣的 50 首歌交給不同工具，請它們拿掉伴奏、留下人聲。先看每首歌完全沒處理過的版本，叫作 <strong>MIX</strong>。</p>
+      <h1>把歌變成清唱，哪個工具比較好？</h1>
+      <p>讓 A 和 B 兩個工具拿掉伴奏。用歌手單獨的人聲當答案，替兩個結果和沒處理的原曲打分數。</p>
     </header>
-
-    <p v-if="loading" class="status">資料載入中…</p>
-    <p v-else-if="error" class="error">{{ error }}</p>
-    <template v-else>
-      <p v-if="apiError" class="error" role="alert">{{ apiError }}</p>
-      <div v-if="busy" class="busy" role="status">計算中…</div>
-
-      <!-- 期末導覽從圖 5 開始，保留原有圖號與簡報的錨點。 -->
-      <SmallMultiples v-if="stageReady" id="stage-2" v-model:row="guideRow" :stage="st" :raw="rawAt" :color="pctColor"
-        :selected="selected" :selected-track="selectedTrack" @select="toggleSelect"
-        @set-track="selectedTrack = $event" @reset-categories="resetCategories" @compare-time="compareTime" />
-      <p v-else id="stage-2">四圖導覽至少需要三個系統。<button @click="resetCategories">恢復全部類別</button></p>
-
-      <section id="stage-1" class="stage">
-        <h2 class="stage-title">想查某首歌的分數？</h2>
-        <p class="stage-lead">選一項評分和想分離的聲音，從排行榜選系統，再到圖 3 點一首歌。圖 4 會畫出它每一秒的分數。系統類別的篩選也會套用到上方導覽和下方分群。</p>
-      </section>
-
-      <ControlBar v-model:metric="metric" v-model:target="target" v-model:cats="cats"
-        :selected-count="selected.size" :selected-track="selectedTrackInfo ? selectedTrackInfo.title : ''" @clear="clearSelection" />
-      <div class="grid-2">
-        <figure>
-          <h2>圖 1　排行榜 <span class="hint">{{ metricInfo.name }} 中位數 · 點欄名切換聲音，點列選取系統</span></h2>
-          <p class="desc">列是系統，欄是五種聲音，格子是該系統在 50 首歌上 {{ metricInfo.name }} 的中位數（dB），{{ dark ? '越亮分數越高' : '越深分數越高' }}。依目前選項（{{ targetInfo.name }}）排序。</p>
-          <Leaderboard :rows="leaderboardRows" :target="viewTarget" :metric="viewMetric" :selected="selected" :color="color" :text-on="textOn"
-            @select="toggleSelect" @set-target="target = $event" />
-        </figure>
-        <div>
-          <figure>
-            <h2>四個指標各在量什麼</h2>
-            <p class="desc">BSS Eval 把系統估出的聲音拆成「目標」加上三種錯誤，四個指標都是目標對錯誤的能量比（dB），越高越好。</p>
-            <ul class="glossary">
-              <li v-for="m in METRICS" :key="m.key"><strong>{{ m.key }}</strong>　{{ m.desc }}</li>
-            </ul>
-            <p class="desc">兩個行為已知的參考點（灰色的 Oracle 類別）：<strong>MIX</strong> 直接把混音當答案，完全沒分離；<strong>IBM / IRM / MWF</strong> 用正確答案算出理想遮罩，是方法的上界。看它們在圖 2 落在哪裡，就能反推每個指標在懲罰什麼。</p>
-          </figure>
+    <p v-if="error" role="alert" class="notice">{{ error }} <button @click="reset">重新載入</button></p>
+    <p v-if="!root && busy" role="status">正在讀取 50 首歌的人聲評分，找出表現相近的歌曲…</p>
+    <div v-if="root" class="workspace" :aria-busy="busy">
+      <PartitionTree id="groups" :nodes="nodes" :focus="focus" :root="root" :label="label"
+        :active-tools="activeSystems" :active-track="stage.tracks.findIndex(t => t.track_id === track)"
+        :active-metric="stage.metrics.indexOf(metric)" :compare="compare" :profile="view === 'profile'" :busy="busy"
+        @select="select" @split="split" @restart="restart" @undo="undo" @compare="toggleCompare">
+        <p v-if="busy || info" class="notice" role="status">{{ busy ? '正在分組…' : info }}</p>
+        <p class="scope">目前範圍<br><strong>{{ slice.systems.length }} 個版本 · {{ slice.tracks.length }} 首歌 · {{ slice.metrics.length }} 項評分</strong></p>
+        <a class="mobile-link" href="#compare">看這組的結果 ↑</a>
+      </PartitionTree>
+      <article id="compare">
+        <div v-if="path" class="scope-line">
+          <span>只看「{{ label(focus) }}」</span>
+          <button @click="select('')">回到全部</button>
         </div>
-      </div>
-
-      <figure>
-        <h2>圖 2　指標錨點圖 <span class="hint">人聲 · 每個系統一個點 · 灰色為 Oracle 與 MIX</span></h2>
-        <div class="view-tools">
-          <span class="control-label">橫軸</span>
-          <div class="seg"><button v-for="m in METRICS" :key="'x' + m.key" :class="{ on: anchorX === m.key }" @click="anchorX = m.key">{{ m.key }}</button></div>
-          <span class="control-label">縱軸</span>
-          <div class="seg"><button v-for="m in METRICS" :key="'y' + m.key" :class="{ on: anchorY === m.key }" @click="anchorY = m.key">{{ m.key }}</button></div>
+        <p v-if="localPair" role="status" class="minor">這組改用組內的版本比較。A 是 {{ tools[0] || '空缺' }}，B 是 {{ tools[1] || '空缺' }}。</p>
+        <div class="choice">
+          <strong>選一首歌</strong>
+          <div class="choices">
+            <button v-for="t in examples" :key="t.track_id" :aria-pressed="track === t.track_id" @click="viewTrack(t.track_id)">{{ t.title }}</button>
+            <label class="song-list">{{ examples.includes(song) ? '選其他歌' : song.title }} ▾
+              <select aria-label="歌曲清單" :value="track" @change="viewTrack($event.target.value)">
+                <option v-for="t in slice.tracks" :key="t.track_id" :value="t.track_id">{{ t.title }} · {{ t.artist }}</option>
+              </select>
+            </label>
+          </div>
         </div>
-        <p class="desc">預設比較去除伴奏（SIR）與避免新增瑕疵（SAR）。右上方的系統兩項分數都高。把滑鼠移到點上查看系統與分數。</p>
-        <MetricAnchor :points="anchorPoints" :x-metric="anchorX" :y-metric="anchorY" :selected="selected" @select="toggleSelect" />
-      </figure>
-
-      <figure>
-        <h2>圖 3　曲目熱圖 <span class="hint">系統 × 曲目 · {{ targetInfo.name }} · {{ metricInfo.name }} · 點曲目看逐秒</span></h2>
-        <p class="desc" v-if="heatmapLayout.groups.length">曲目目前<strong>依圖 7 分割樹的分群</strong>排列（群內由難到易），可以直接檢查演算法找到的群在原始分數上看不看得出來。在圖 8 取消勾選即可恢復由難到易。</p>
-        <p class="desc" v-else>列依排行、欄依「難度」排序（非 oracle 系統在該曲的中位數）。整欄分數都低，代表這首歌對多數系統都難。</p>
-        <TrackHeatmap :systems="ranking" :tracks="heatmapLayout.tracks" :groups="heatmapLayout.groups" :value="valueAt" :selected="selected" :selected-track="selectedTrack"
-          :color="color" :metric="viewMetric" @select="toggleSelect" @select-track="selectTrack" />
-      </figure>
-
-      <figure id="timeline">
-        <h2>圖 4　逐秒時間線
-          <span class="hint" v-if="selectedTrackInfo">{{ selectedTrackInfo.artist }} – {{ selectedTrackInfo.title }} · {{ targetInfo.name }} · {{ metricInfo.name }} · 拖曳放大，雙擊還原</span>
-          <span class="hint" v-else>在圖 3 點一首歌</span>
-        </h2>
-        <p class="desc">畫出{{ selected.size ? '已選取的系統' : '排行前 5 的系統' }}在這首歌上每一秒的分數。線的顏色是系統類別，線尾標系統名。</p>
-        <Timeline v-if="selectedTrack && frames" :frames="frames" :systems="timelineSystems" :target="viewTarget" :metric="viewMetric"
-          :track-label="selectedTrackInfo ? selectedTrackInfo.title : ''" />
-        <p v-else-if="framesUnavailable" class="error">無法讀取這首歌的逐秒分數，仍可使用四圖導覽。</p>
-        <p v-else-if="selectedTrack" class="status">載入逐秒資料中…</p>
-        <p v-else class="placeholder-text">尚未選取曲目。</p>
-      </figure>
-
-      <details class="panel">
-        <summary>HW2 的另外兩張圖：方法地圖（MDS）與優勢圖（Hasse diagram）</summary>
-        <figure>
-          <h2>圖 A　方法地圖 <span class="hint">MDS · 連線 = 共同作者</span></h2>
-          <p class="desc">每個系統一個點，位置由 50 首歌分數剖面的相關係數經 MDS 投影而來：靠近 = 在同樣的歌上同樣好或同樣壞。連線表示兩個系統有共同作者。</p>
-          <MethodMap :points="mapPoints" :edges="authorEdges" :selected="selected" :metric="viewMetric" @select="toggleSelect" />
-        </figure>
-        <figure>
-          <h2>圖 B　優勢圖 <span class="hint">誰顯著贏誰 · {{ targetInfo.name }} · {{ metricInfo.name }}</span></h2>
-          <p class="desc">對每一對系統，用 50 首歌的配對分數做 Wilcoxon signed-rank 檢定。「A 顯著優於 B」畫成由左往右的邊，再去掉可由遞移推得的邊（{{ dominance.allEdges }} 對顯著關係化簡為 {{ dominance.edges.length }} 條邊）。</p>
-          <DominanceGraph :nodes="ranking" :edges="dominance.edges" :layers="dominance.layers" :win="dominance.win"
-            :selected="selected" :metric="viewMetric" :alpha="ALPHA" :dark="dark" @select="toggleSelect" />
-        </figure>
-      </details>
-
-      <p class="problem">只看一種評分，可能會錯過其他項目的差異。<a href="#stage-2">回到圖 5 同時看四項評分</a></p>
-
-      <template v-if="stageReady">
-        <!-- ================= 階段 3 ================= -->
-        <section id="stage-3" class="stage">
-          <h2 class="stage-title">哪些歌讓同一批系統拿到高分？</h2>
-          <p class="stage-lead">這張圖只看人聲的一項分數。把不同系統得分分布相似的歌排在一起，上方的樹狀圖會顯示哪些歌先合併。</p>
-        </section>
-        <figure>
-          <h2>圖 6　分群熱圖 <span class="hint">人聲 · {{ clusterMetric }} · 曲目依階層式分群重排</span></h2>
-          <div class="view-tools">
-            <span class="control-label">切成幾群</span>
-            <div class="seg"><button v-for="k in [2, 3, 4, 5]" :key="k" :class="{ on: clusterK === k }" @click="clusterK = k">{{ k }}</button></div>
-            <span class="view-hint">到圖 1 上方切換指標，分群結果會跟著變</span>
+        <div class="choice">
+          <strong>你更在意</strong>
+          <div class="choices">
+            <button v-for="m in visibleMetrics" :key="m" :aria-pressed="metric === m" @click="viewMetric(m)">{{ PREFERENCES[m] }}</button>
           </div>
-          <p class="desc">每首歌的特徵是它那一欄（各系統在這首歌上的百分位），距離用歐氏距離、合併用 average linkage。</p>
-          <ClusterHeatmap :systems="stageSystems" :tracks="stageTracks" :value="sliceValue" :raw="sliceRaw" :k="clusterK" :color="pctColor" :metric="clusterMetric" :clustering="cl"
-            :selected="selected" :selected-track="selectedTrack" @select="toggleSelect" @select-track="selectTrack" />
-        </figure>
-        <p class="problem">換個評分，歌曲的分群也可能改變。把四項評分一起考慮，還能找到哪些共同點？</p>
-
-        <section id="stage-4" class="stage">
-          <h2 class="stage-title">用 TPFlow 找相似的評分模式</h2>
-          <p class="stage-lead">試著選「指標」和「2」，再按「分割選取的節點」。到圖 8 看兩群包含哪些指標，對照<a href="#stage-2">四宮格</a>的左右兩欄。也可以改成分系統或歌曲。</p>
-        </section>
-        <figure>
-          <h2>圖 7　分割樹 <span class="hint">點卡片選取（最多三塊，標為 A B C）· 粗框為目前操作的節點</span></h2>
-          <div class="view-tools">
-            <span class="control-label">沿哪個維度切</span>
-            <div class="seg">
-              <button :class="{ on: splitMode === 'auto' }" @click="splitMode = 'auto'">自動推薦</button>
-              <button v-for="(n, i) in MODE_NAMES" :key="n" :class="{ on: splitMode === String(i) }" @click="splitMode = String(i)">{{ n }}</button>
-            </div>
-            <span class="control-label">幾群</span>
-            <div class="seg"><button v-for="k in [2, 3, 4]" :key="k" :class="{ on: splitK === k }" @click="splitK = k">{{ k }}</button></div>
-            <button @click="doSplit" :disabled="!focusNode || focusNode.children.length > 0 || splitting">分割選取的節點</button>
-            <button class="secondary" @click="undoSplit" :disabled="!focusNode || splitting || (!focusNode.children.length && !focusNode.parent)">復原</button>
+        </div>
+        <div v-if="view !== 'profile'" class="finding" role="status" aria-live="polite">
+          <h2>〈{{ song.title }}〉{{ result }}</h2>
+          <span>{{ lesson }}</span>
+          <button v-if="metric === 'SIR' && visibleMetrics.includes('SAR') && best" class="text-action" @click="viewMetric('SAR')">改看怪聲 →</button>
+        </div>
+        <div class="view-head">
+          <div class="switch" role="group" aria-label="查看同一批資料">
+            <button v-for="(title, key) in tabs" :key="key" :aria-pressed="view === key" @click="view = key">{{ title }}</button>
           </div>
-          <p class="desc">每張卡片是一塊資料，長條是摘要沒解釋到的比例（殘差平方和 ÷ 總平方和），越短代表那組長條越能代表這塊資料。<span v-if="splitReadout">這次分割若改沿其他維度，誤差的降幅分別是：{{ splitReadout }}。</span></p>
-          <p class="desc">注意：「自動推薦」選的是分割後誤差最小的維度，但它會偏向元素最少的維度。指標只有 4 個，切開後每一群都各自擁有一整組系統和曲目的長條，等於多了很多自由度，誤差自然降得多。所以上面列出三個維度的降幅讓你自己判斷。</p>
-          <PartitionTree :nodes="treeCards" :tags="tags" :focus-id="focusId" @pick="pickNode" />
-        </figure>
-
-        <figure>
-          <h2>圖 8　區塊模式圖 <span class="hint">每個維度一組長條 · 選取的區塊並排</span></h2>
-          <div class="view-tools">
-            <label class="check"><input type="checkbox" v-model="linkHeatmap" /> 圖 3 的曲目依分割樹的分群排列</label>
-            <button class="secondary" @click="jumpToRepresentative" :disabled="!focusNode">在圖 4 看這一塊的代表曲（摘要值居中的那首）</button>
+          <a class="mobile-link" href="#groups">切換分組 ↓</a>
+        </div>
+        <div v-if="view === 'rank'" class="ranking">
+          <div v-for="row in rows" :key="row.system" class="rank-row" :style="{ '--bar': row.color }">
+            <span><b>{{ row.name }}</b> <small>{{ row.system === 'MIX' ? '未處理' : row.system }}</small></span>
+            <div class="rail"><i v-if="row.rank" :style="{ width: (row.total - row.rank + 1) / row.total * 100 + '%' }"></i></div>
+            <strong>{{ row.rank ? '第 ' + row.rank + ' 名' : '缺分' }}</strong>
           </div>
-          <p class="desc">長條是摘要對該列的平均重建值（百分位，0 到 100）。細鬚線是原始資料相對於摘要的偏差（第一到第三四分位，圓點為中位數）：鬚線短且靠近長條末端，表示摘要可信；鬚線長，表示這一塊還混著不同的模式，值得再切。系統的長條顏色是系統類別。點系統或曲目的列會選取它，其他圖同步高亮。</p>
-          <PatternBars :panels="panels" :modes="patternModes" :selected="selected" :selected-track="selectedTrack"
-            @select="toggleSelect" @select-track="selectTrack" />
-        </figure>
+          <p class="minor">這首歌有 {{ rows[0]?.total ?? 0 }} 個版本能比「{{ PREFERENCES[metric] }}」，這裡列出其中 {{ rows.length }} 個。長條越長，名次越前面。<template v-if="ranks.has('MIX') && !inGroup('MIX')">原曲是組外對照。</template></p>
+        </div>
+        <div v-else-if="view === 'time'" class="time">
+          <p class="minor">線越高，這一秒的「{{ LABELS[metric] }}」分數越好。拖曳選擇一段時間，雙擊還原。</p>
+          <Timeline v-if="frames" :frames="frames" :systems="rows" target="vocals" :metric="metric" :track-label="song.title" />
+          <p v-else>{{ frameError ? '這首歌的逐秒資料無法載入，請換歌或切回名次。' : '讀取逐秒分數…' }}</p>
+        </div>
+        <SmallMultiples v-else-if="view === 'grid'" :stage="slice" :groups="groups" :mode="groupMode"
+          :tools="tools" :metric="metric" :track="track" @metric="chooseMetric" @track="chooseTrack" />
+        <PatternBars v-else :profiles="profiles" :stage="stage" :label="label" :tools="tools"
+          :song="song" :metric="metric" :mode="groupMode" @pick="viewItem" />
+
+        <details v-if="view !== 'profile'" class="tools">
+          <summary>換工具或查看原始分數</summary>
+          <div class="selectors">
+            <label v-for="(s,i) in tools" :key="i">工具 {{ 'AB'[i] }}
+              <select :value="s" :disabled="toolChoices.length < 2" @change="chooseTool(i, $event.target.value)">
+                <option v-if="!s" :value="null">無</option>
+                <option v-for="choice in toolChoices" :key="choice.system" :value="choice.system">{{ choice.system }}</option>
+              </select>
+            </label>
+          </div>
+          <p class="minor">工具代號來自評測資料。每列只比較同一項分數，單位為 dB，越高越好。</p>
+          <table>
+            <thead><tr><th>〈{{ song.title }}〉</th><th v-for="row in rows" :key="row.system">{{ row.system }}</th></tr></thead>
+            <tbody><tr v-for="m in visibleMetrics" :key="m">
+              <th><button class="text-action" @click="viewMetric(m)">{{ LABELS[m] }} · {{ m }}</button></th>
+              <td v-for="row in rows" :key="row.system">{{ Number.isFinite(scores.raw(row.system, track, m)) ? scores.raw(row.system, track, m).toFixed(3) : '—' }}</td>
+            </tr></tbody>
+          </table>
+        </details>
+        <GroupLens v-if="view !== 'profile'" :stage="stage" :focus="focus" :groups="groups" :mode="groupMode" :label="label" :scores="scores"
+          :tools="tools" :song="song" :metric="metric" :ranks="ranks"
+          @track="viewTrack" @metric="viewMetric" @select="select" @tool="usePoint" />
+      </article>
+    </div>
+    <footer>1151 VIS 期末專案　·　<a href="https://github.com/sigsep/sigsep-mus-2018">SiSEC 評測資料</a>　·　<a href="https://dongyu.tech/resource/paper/2018_tpflow_vis.pdf">TPFlow 原論文</a>　·　<a href="https://github.com/liying-c/sisec-tpflow-explorer">GitHub</a></footer>
+    <dialog ref="settings" aria-labelledby="how-title">
+      <template v-if="stage">
+        <div class="masthead"><h2 id="how-title">這些結果從哪裡來？</h2><button @click="settings.close()">關閉</button></div>
+        <p>SiSEC 2018 提供 50 首歌的評分。這裡只看人聲。每首歌有 25 個參賽版本、5 個利用已知答案算出的參考版本，以及原曲 MIX。工具 A、B 預設是 JY3 和 TAK1。</p>
+        <h3>為什麼分在一起？</h3>
+        <p>以歌曲為例。把每首歌在不同工具、不同評分上的表現排在一起，TPFlow 會找出表現相似的歌。選一組可以再分，切到「比較各組」就能檢查它們像在哪裡。</p>
+        <p>分組看的是這批資料的全部版本。藍色 A 和橘色 B 只用來核對兩個版本的逐曲結果，灰色原曲不算勝場。樹上的圓點對應圖表裡的同一組。同組的歌也可能有不同工具勝出。</p>
+        <details>
+          <summary>分析方法與限制</summary>
+          <p>系統 × 歌曲 × 評分構成三維資料。每項分數先各自換成全資料的百分位，缺值用 0.5 補入分群模型。用連續三次 rank-one 分解的加權向量做特徵，再沿指定維度做 k-means。各群分別重做 rank-one 摘要，呈現預測值和偏差。自動選擇使用誤差降幅，可能偏向項目較少的維度。</p>
+          <p>名次與勝負用原始逐曲分數，平手和缺分都不算勝場。評分是訊號量測，並不等同聽眾的偏好。若歌曲缺少人聲，這些指標也未必有聽覺意義。</p>
+        </details>
+        <h3>納入哪些版本？</h3>
+        <label v-for="c in CATEGORIES" :key="c.key" class="filter"><input type="checkbox" v-model="pending" :value="c.key"> {{ c.key === 'oracle' ? '原曲與五個參考版本' : c.name }}</label>
+        <button :disabled="!pending.length || busy" @click="filter">套用並重新分組</button>
       </template>
-      <p v-else class="placeholder-text">分群至少需要 3 個系統，請在控制列多開幾個類別。</p>
-
-      <details class="panel">
-        <summary>還可以怎麼探索？（以下例子使用全部 31 個系統與基準）</summary>
-        <ul class="tips">
-          <li>在圖 2 把橫軸換成 SDR、縱軸換成 ISR，看 MIX 落在哪裡。</li>
-          <li>在圖 7 沿系統切成 3 群，看看與 MIX 同群的 HPLP、REP1，在立體聲還原上是否也和 MIX 一樣。</li>
-          <li>復原後沿曲目切成 3 群，回到圖 3 檢查各群是哪些歌。試著找出兩首沒有人聲的純演奏曲。</li>
-          <li>關掉 Oracle 類別，導覽與分群會用剩下的系統重算，分割樹也會重置。</li>
-        </ul>
-      </details>
-
-      <details class="panel">
-        <summary>技術細節　從評測分數到張量分割</summary>
-        <ul class="math">
-          <li><strong>指標</strong>：BSS Eval 把估計出的 stem 拆成 目標 + 空間失真 + 干擾 + 瑕疵 四個分量，SDR、ISR、SIR、SAR 分別是目標對（全部錯誤 / 空間失真 / 干擾 / 瑕疵）的能量比，單位 dB。</li>
-          <li><strong>彙整</strong>：每首歌對逐秒分數取中位數，系統排名再對 50 首歌取中位數（與 SiSEC 官方一致）。</li>
-          <li><strong>百分位</strong>：每個指標各自對全部系統 × 50 首歌的分數排名，值 = (名次 − 0.5) / n。TPFlow 處理非負的計數資料，dB 分數有負值且各指標尺度不同，轉成百分位後才能放進同一個非負張量。</li>
-          <li><strong>rank-one 摘要</strong>：X ≈ λ · a ⊗ b ⊗ c，a、b、c 分別是系統、曲目、指標維度的非負單位向量，用交替最小平方法求解。誤差 = 殘差平方和。</li>
-          <li><strong>分割</strong>（TPFlow 第 3.2 節）：先做連續 rank-one 分解取前 3 組向量，要切的維度上每個元素得到一個 3 維特徵，用 k-means 分群，每群各自重做 rank-one 摘要。</li>
-          <li><strong>與論文不同之處</strong>：偏差用絕對差而非相對差（百分位接近 0 時相對差會失真）；分群用的特徵乘上了各組的強度 λ，讓較強的模式影響較大；k-means 用確定性的初始化，重新整理後結果相同；沒有實作 OPTICS、地圖與流向圖。</li>
-        </ul>
-      </details>
-
-      <details class="panel">
-        <summary>資料表：31 個系統的屬性（作者、機構、程式）</summary>
-        <table>
-          <thead><tr><th>系統</th><th>類別</th><th>blind</th><th>額外資料</th><th>{{ metricInfo.name }} 中位數</th><th>作者</th><th>機構</th><th>程式</th></tr></thead>
-          <tbody>
-            <tr v-for="r in leaderboardRows" :key="r.system" :class="{ selected: selected.has(r.system) }" @click="toggleSelect(r.system)">
-              <td><span class="swatch" :style="{ background: CATEGORY[r.category].color }"></span>{{ r.system }}</td>
-              <td>{{ CATEGORY[r.category].short }}</td>
-              <td>{{ data.systemInfo.get(r.system).is_blind }}</td>
-              <td>{{ data.systemInfo.get(r.system).extra_data }}</td>
-              <td class="num">{{ fmt(r.median) }}</td>
-              <td class="small">{{ data.systemInfo.get(r.system).authors }}</td>
-              <td class="small">{{ data.systemInfo.get(r.system).affiliation }}</td>
-              <td class="small"><a v-if="data.systemInfo.get(r.system).code" :href="data.systemInfo.get(r.system).code" target="_blank" rel="noopener">連結</a></td>
-            </tr>
-          </tbody>
-        </table>
-      </details>
-    </template>
-
-    <footer>
-      1151 VIS 期末專案 · Vue 3 + D3.js ·
-      <a href="https://github.com/sigsep/sigsep-mus-2018">SiSEC 2018 評測資料</a> ·
-      <a href="https://ieeexplore.ieee.org/document/8440840">TPFlow 論文</a> ·
-      <a href="https://github.com/liying-c/sisec-tpflow-explorer">GitHub 專案與執行說明</a>
-    </footer>
-
+    </dialog>
     <div v-if="tip.show" class="tooltip" :style="{ left: tip.x + 'px', top: tip.y + 'px' }" v-html="tip.html"></div>
   </main>
 </template>
