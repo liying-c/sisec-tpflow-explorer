@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from './api.js'
 import { CATEGORIES } from './series.js'
-import { EXAMPLES, TOOLS, comparisonMetric } from './guide.js'
+import { EXAMPLES, TOOLS, MIX_METRICS, comparisonMetric } from './guide.js'
 import {
   METRIC_ORDER, comparableSystems, encodeSplit, findNode, fullIndex, groupName, makeNode, nodesOf,
   pickTools, pickTrack, project, replaceSplit, scoreTable, splitCode,
@@ -20,6 +20,7 @@ export function useExplorer() {
   const track = ref(q.get('t') || EXAMPLES[0])
   const metric = ref(q.get('m') || 'SIR')
   const preferredMetric = ref(q.get('m2'))
+  const baseline = ref(q.get('read') === 'mix')
   const preferred = ref(q.get('ab')?.split(',').slice(0, 2) || [...TOOLS])
   const view = ref(views.includes(q.get('v')) ? q.get('v') : location.hash === '#timeline' ? 'time' : 'rank')
   const focus = computed(() => findNode(root.value, path.value))
@@ -29,6 +30,9 @@ export function useExplorer() {
   const scores = computed(() => stage.value ? scoreTable(stage.value) : null)
   const visibleMetrics = computed(() => METRIC_ORDER.filter(m => slice.value?.metrics.includes(m)))
   const otherMetric = computed(() => comparisonMetric(visibleMetrics.value, metric.value, preferredMetric.value))
+  const hasMix = computed(() => stage.value?.systems.some(s => s.system === 'MIX'))
+  const showMix = computed(() => baseline.value && hasMix.value && ['rank','grid'].includes(view.value)
+    && MIX_METRICS.every(m => visibleMetrics.value.includes(m)))
   const song = computed(() => slice.value?.tracks.find(t => keyOf(t) === track.value))
   const groupMode = computed(() => focus.value?.mode ?? parent.value?.mode ?? 1)
   const groups = computed(() => focus.value?.children.length ? focus.value.children : [focus.value])
@@ -70,12 +74,17 @@ export function useExplorer() {
     info.value = ''
   }
   function chooseMetric(m) {
-    if (!visibleMetrics.value.includes(m) || m === metric.value) return
+    if (!visibleMetrics.value.includes(m)) return
+    baseline.value = false
+    if (m === metric.value) return
     if (m === otherMetric.value) preferredMetric.value = metric.value
     metric.value = m
   }
-  function chooseOtherMetric(m) {
-    if (visibleMetrics.value.includes(m) && m !== metric.value) preferredMetric.value = m
+  function choosePair(first, second) {
+    if (!first || !second || first === second || ![first,second].every(m => visibleMetrics.value.includes(m))) return
+    baseline.value = false
+    metric.value = first
+    preferredMetric.value = second
   }
   async function applySplit(stageData, tree, id, mode, k) {
     const node = findNode(tree, id)
@@ -95,7 +104,7 @@ export function useExplorer() {
       const idx = fullIndex(data)
       let tree = makeNode({ idx, summary: await api.summary({ categories, idx }) })
       const preset = restore && splitCode(q.get('p'))
-      const { mode, k } = preset || { mode: 1, k: 3 }
+      const { mode, k } = preset || { mode: 2, k: 2 }
       if (!(restore && q.get('p') === 'none')) {
         try {
           const split = await applySplit(data, tree, '', mode, k)
@@ -122,6 +131,7 @@ export function useExplorer() {
         track.value = EXAMPLES[0]
         metric.value = 'SIR'
         preferredMetric.value = null
+        baseline.value = false
         view.value = 'rank'
         preferred.value = [...TOOLS]
       }
@@ -173,7 +183,7 @@ export function useExplorer() {
   function reset() {
     return load(allCategories, false, true)
   }
-  watch([root, path, compare, track, metric, preferredMetric, preferred, view, busy], () => {
+  watch([root, path, compare, track, metric, preferredMetric, preferred, view, baseline, busy], () => {
     if (!root.value || busy.value) return
     const params = new URLSearchParams()
     params.set('p', encodeSplit(root.value) || 'none')
@@ -181,6 +191,7 @@ export function useExplorer() {
     if (cuts.length) params.set('cuts', cuts.join(','))
     if (path.value) params.set('at', path.value)
     if (view.value !== 'rank') params.set('v', view.value)
+    if (showMix.value) params.set('read', 'mix')
     if (view.value === 'profile') params.set('compare', compare.value.map(p => p || 'all').join(','))
     if (track.value) params.set('t', track.value)
     if (metric.value !== 'SIR') params.set('m', metric.value)
@@ -193,6 +204,6 @@ export function useExplorer() {
   return {
     stage, root, path, focus, nodes, groups, groupMode, label, select, split, undo, reset, load,
     compare, toggleCompare, profiles, slice, scores, view, track, song, metric, tools, visibleMetrics, toolChoices,
-    chooseMetric, chooseTool, chooseTrack, localPair, otherMetric, chooseOtherMetric, busy, error, info,
+    chooseMetric, chooseTool, chooseTrack, localPair, otherMetric, choosePair, baseline, hasMix, showMix, busy, error, info,
   }
 }

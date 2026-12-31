@@ -4,7 +4,7 @@ import { AXES, UNITS, tone } from '../partitions.js'
 
 const props = defineProps({
   root: Object, nodes: Array, focus: Object, label: Function, busy: Boolean, compare: Array, profile: Boolean,
-  activeTrack: Number, activeMetric: Number, activeTools: Array, tools: Array,
+  activeTrack: Number, activeMetrics: Array, activeTools: Array, tools: Array,
 })
 const emit = defineEmits(['select', 'split', 'undo', 'compare', 'restart'])
 const mode = ref(2), k = ref(2)
@@ -18,7 +18,7 @@ const active = computed(() => props.root.mode)
 const explanation = [
   '分數起伏相似的版本放在一起。原曲也算一個版本。',
   '把各種方法表現相似的歌放在一起。點組名就能只看這些歌。',
-  '看看哪些評分經常一起變高或變低。',
+  'TPFlow 把分數起伏相近的評分放在一起。選一組可以只看組內評分。',
 ]
 const parent = n => props.nodes.find(p => p.path === n.path.slice(0, -1))
 const summary = computed(() => props.focus.children.length ? props.focus : parent(props.focus))
@@ -36,10 +36,10 @@ const size = n => {
 }
 function contains(node) {
   if (!node.path) return ''
-  if (!node.idx[1].includes(props.activeTrack) || !node.idx[2].includes(props.activeMetric)) return ''
+  if (!node.idx[1].includes(props.activeTrack) || !node.idx[2].some(i => props.activeMetrics.includes(i))) return ''
   const m = axis(node)
   if (m === 1) return node.idx[m].includes(props.activeTrack) ? '這首歌' : ''
-  if (m === 2) return node.idx[m].includes(props.activeMetric) ? '這項評分' : ''
+  if (m === 2) return node.idx[m].filter(i => props.activeMetrics.includes(i)).length === 2 ? '兩項都在這組' : '比較中'
   return props.activeTools.map((index, i) => node.idx[0].includes(index) ? props.tools[i] : '').filter(Boolean).join('、')
 }
 function chooseAxis(m) {

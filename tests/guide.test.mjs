@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { csvParse, median } from 'd3'
 import { EXAMPLES, TOOLS, compareSong, countChanges, guideLayout, leader, rankOf,
-  comparisonMetric, selectionEvidence, methodName } from '../src/guide.js'
+  comparisonMetric, selectionEvidence, methodName, readingPairs, winnerName } from '../src/guide.js'
 
 const rows = csvParse(readFileSync(new URL('../public/data/scores_track.csv', import.meta.url), 'utf8'))
   .filter(row => row.target === 'vocals')
@@ -28,7 +28,8 @@ test('由 50 首評分獨立驗證選例，限定同樣無額外資料的監督�
   assert.equal(evidence.size, 13)
   assert.equal(evidence.complete, true)
   assert.deepEqual(evidence.codes.sort(), [...TOOLS].sort())
-  assert.deepEqual(evidence.rows.map(r => r.leaders), [['TAK1'],['TAK1'],['TAK1'],['JY3']])
+  assert.deepEqual(evidence.rows.map(r => [r.metric, ...r.leaders]),
+    [['SIR','TAK1'], ['ISR','JY3'], ['SDR','TAK1'], ['SAR','TAK1']])
   const stereo = evidence.rows.find(r => r.metric === 'ISR')
   assert.equal(stereo.runner, 'UHL2')
   assert.equal((stereo.value - stereo.second).toFixed(4), '0.0165')
@@ -46,21 +47,29 @@ test('只有四項皆有明確最高者且合計兩種方法時才使用雙方�
 })
 
 test('改比較標準時不重複同一項，子群只有一項時關閉跨項比較', () => {
-  assert.equal(comparisonMetric(layout.order, 'SIR'), 'SAR')
+  assert.equal(comparisonMetric(layout.order, 'SIR'), 'ISR')
   assert.equal(comparisonMetric(layout.order, 'SAR'), 'SIR')
-  assert.equal(comparisonMetric(layout.order, 'SIR','ISR'), 'ISR')
+  assert.equal(comparisonMetric(layout.order, 'SIR','SAR'), 'SAR')
   assert.equal(comparisonMetric(['SAR','ISR'], 'SAR','SIR'), 'ISR')
   assert.equal(comparisonMetric(['SIR'], 'SIR','SIR'), null)
 })
 
 test('上排固定兩個問題，下排按實際分群配對，與群組回傳順序無關', () => {
-  assert.deepEqual(layout, { order: ['SIR', 'SAR', 'SDR', 'ISR'], paired: true })
+  assert.deepEqual(layout, { order: ['SIR', 'ISR', 'SDR', 'SAR'], paired: true })
   assert.deepEqual(guideLayout([['ISR', 'SAR'], ['SIR', 'SDR']]), layout)
-  assert.deepEqual(guideLayout([['SDR', 'SAR'], ['ISR', 'SIR']]).order, ['SIR', 'SAR', 'ISR', 'SDR'])
+  assert.deepEqual(guideLayout([['SIR', 'SAR'], ['SDR', 'ISR']]), { order: ['SIR', 'ISR', 'SAR', 'SDR'], paired: true })
+})
+
+test('讀圖方向跟著圖上的位置，子群不足四項時不顯示方向按鈕', () => {
+  const pairs = order => readingPairs(order).map(d => d.metrics)
+  assert.deepEqual(pairs(layout.order), [['SIR','ISR'], ['SIR','SDR'], ['ISR','SAR']])
+  const swapped = guideLayout([['SIR', 'SAR'], ['SDR', 'ISR']])
+  assert.deepEqual(pairs(swapped.order), [['SIR','ISR'], ['SIR','SAR'], ['ISR','SDR']])
+  assert.deepEqual(pairs(['SIR','SDR']), [])
 })
 
 test('分群未載入、三加一、上排同群時，都不標示直欄同群', () => {
-  for (const groups of [[], [['SIR'], ['SDR', 'SAR', 'ISR']], [['SIR', 'SAR'], ['SDR', 'ISR']]]) {
+  for (const groups of [[], [['SIR'], ['SDR', 'SAR', 'ISR']], [['SIR', 'ISR'], ['SDR', 'SAR']]]) {
     assert.deepEqual(guideLayout(groups), { order: layout.order, paired: false })
   }
 })
@@ -70,7 +79,7 @@ test('每個指標各自排名，MIX 是每首歌的未分離基準', () => {
     system, ...Object.fromEntries(layout.order.map(m => [m, median([...byTrack.keys()], t => raw(system, t, m))])),
   }))
   assert.equal(anchor.length, 31)
-  assert.deepEqual(layout.order.map(m => rankOf(anchor, 'MIX', m)), [30, 1, 25, 29])
+  assert.deepEqual(layout.order.map(m => rankOf(anchor, 'MIX', m)), [30, 29, 25, 1])
   assert.equal(rankOf(anchor, 'REP1', 'ISR'), 6)
   assert.equal(rankOf(anchor, 'HPLP', 'ISR'), 1)
   assert.ok(songs.every(s => layout.order.every(m => Number.isFinite(s[m].mix))))
@@ -85,9 +94,10 @@ test('三首示範在相同位置顯示不同的領先組合，直接用原始�
 })
 
 test('分開核對上排和兩個直欄的換人領先次數', () => {
-  assert.deepEqual(countChanges(songs, 'SIR', 'SAR'), { changed: 17, total: 50 })
+  assert.deepEqual(countChanges(songs, 'SIR', 'ISR'), { changed: 33, total: 50 })
   assert.deepEqual(countChanges(songs, 'SIR', 'SDR'), { changed: 11, total: 50 })
-  assert.deepEqual(countChanges(songs, 'SAR', 'ISR'), { changed: 16, total: 50 })
+  assert.deepEqual(countChanges(songs, 'ISR', 'SAR'), { changed: 16, total: 50 })
+  assert.deepEqual(['A','B','=',null].map(w => winnerName(w, TOOLS)), ['JY3','TAK1','平手','缺分'])
 })
 
 test('篩選、同分與缺值不會產生虛假的領先者或名次', () => {

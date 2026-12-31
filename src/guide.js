@@ -1,11 +1,13 @@
 // 圖 5 的閱讀順序與後端張量的指標索引各自獨立。
 export const QUESTIONS = {
   SIR: '伴奏去得乾淨嗎？',
-  SAR: '加工產生的怪聲少嗎？',
+  SAR: '分離時產生的怪聲少嗎？',
   SDR: '整體像原本的人聲嗎？',
   ISR: '人聲的左右位置準嗎？',
 }
-export const LABELS = { SIR: '去除伴奏', SAR: '避免瑕疵', SDR: '整體還原', ISR: '立體聲還原' }
+export const LABELS = { SIR: '去除伴奏', ISR: '立體聲還原', SDR: '整體還原', SAR: '避免怪聲' }
+export const METRIC_ORDER = ['SIR', 'ISR', 'SDR', 'SAR']
+export const MIX_METRICS = ['SIR', 'SAR']
 export const EXAMPLES = ['little-chicago-s-finest-my-own', 'bks-bulldozer', 'am-contra-heart-peripheral']
 export const TOOLS = ['JY3', 'TAK1']
 
@@ -37,17 +39,33 @@ export function selectionEvidence(anchor) {
 }
 
 export function comparisonMetric(metrics, current, preferred) {
-  return [preferred, 'SIR', 'SAR', ...metrics].find(m => m && m !== current && metrics.includes(m)) || null
+  return [preferred, ...METRIC_ORDER].find(m => m && m !== current && metrics.includes(m)) || null
 }
 
-// 上排保留兩個入門問題。只有分群結果真的能分成左右兩對時才畫直框。
+// 上排保留兩個入門問題。只有分群結果形成左右兩對時才把直欄解釋為同組。
 export function guideLayout(groups) {
-  const top = ['SIR', 'SAR']
-  const fallback = { order: [...top, 'SDR', 'ISR'], paired: false }
+  const top = METRIC_ORDER.slice(0, 2)
+  const fallback = { order: [...METRIC_ORDER], paired: false }
   if (groups.length !== 2 || groups.some(g => g.length !== 2)) return fallback
   const partners = top.map(key => groups.find(g => g.includes(key))?.find(m => m !== key))
-  if (!partners.includes('SDR') || !partners.includes('ISR')) return fallback
+  if (!partners.includes('SDR') || !partners.includes('SAR')) return fallback
   return { order: [...top, ...partners], paired: true }
+}
+
+// 位置由圖上的行列決定。下排會隨目前分支的實際配對改變。
+export function readingPairs(order) {
+  if (order.length !== 4) return []
+  const [a,b,c,d] = order
+  return [
+    { key: 'across', name: '橫看上排', arrow: '↔', metrics: [a,b], area: '1 / 1 / 2 / 3' },
+    { key: 'left', name: '直看左欄', arrow: '↕', metrics: [a,c], area: '1 / 1 / 3 / 2' },
+    { key: 'right', name: '直看右欄', arrow: '↕', metrics: [b,d], area: '1 / 2 / 3 / 3' },
+  ]
+}
+
+export function winnerName(winner, tools) {
+  if (winner === '=') return '平手'
+  return winner ? tools[winner === 'A' ? 0 : 1] : '缺分'
 }
 
 // 名次只比較當前畫面上的系統。分數取自後端逐系統算好的中位數。

@@ -1,11 +1,11 @@
 // 每個節點只存後端的全域索引和摘要。分割、聚焦和圖表都從同一棵樹取資料。
-import { EXAMPLES, LABELS, TOOLS, leader } from './guide.js'
+import { EXAMPLES, LABELS, METRIC_ORDER, TOOLS, leader } from './guide.js'
 
 export const AXES = ['方法', '歌曲', '評分']
 export const UNITS = ['個版本', '首歌', '項評分']
-export const METRIC_ORDER = ['SIR', 'SAR', 'SDR', 'ISR']
+export { METRIC_ORDER }
 export const PREFERENCES = {
-  SIR: '伴奏去得乾淨', SAR: '新增的怪聲少', SDR: '更像原本的人聲', ISR: '人聲位置更準',
+  SIR: '伴奏剩得少', SAR: '分離多出的怪聲少', SDR: '整體更像原本人聲', ISR: '人聲的左右位置更準',
 }
 export const BRANCH_COLORS = ['var(--g1)', 'var(--g2)', 'var(--g3)', 'var(--g4)']
 export const tone = node => node.path ? BRANCH_COLORS[(Number(node.path.at(-1)) - 1) % 4] : 'var(--text-muted)'
@@ -118,13 +118,18 @@ export function scoreTable(stage) {
   function raw(name, id, metric) {
     return stage.raw[systems.get(name)]?.[tracks.get(id)]?.[metrics.get(metric)] ?? NaN
   }
+  const rankings = new Map()
   function ranking(id, metric) {
+    const key = id + '/' + metric
+    if (rankings.has(key)) return rankings.get(key)
     const rows = stage.systems.map(({ system }) => ({ system, score: raw(system, id, metric) }))
     const valid = rows.filter(r => Number.isFinite(r.score))
-    return new Map(rows.map(({ system, score }) => {
+    const result = new Map(rows.map(({ system, score }) => {
       const rank = Number.isFinite(score) ? 1 + valid.filter(r => r.score > score).length : null
       return [system, { rank, score, total: valid.length }]
     }))
+    rankings.set(key, result)
+    return result
   }
   function winners(indices, tools, metric, otherMetric = null) {
     const songs = indices.map(i => {

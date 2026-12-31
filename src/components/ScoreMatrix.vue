@@ -10,13 +10,14 @@ const props = defineProps({
   selected: { type: Set, required: true },
   tools: { type: Array, required: true },
   track: { type: String, required: true },
+  baseline: Boolean,
 })
 const emit = defineEmits(['selectTrack'])
 const metricIndex = computed(() => props.stage.metrics.indexOf(props.metric))
 const column = computed(() => props.stage.tracks.findIndex(t => t.track_id === props.track))
 const rows = computed(() => props.stage.systems.map(({ system }, i) => ({ system, i })))
 const marks = computed(() => {
-  const labels = { [props.tools[0]]: props.tools[0], [props.tools[1]]: props.tools[1], MIX: '原' }
+  const labels = props.baseline ? { MIX: '原' } : { [props.tools[0]]: props.tools[0], [props.tools[1]]: props.tools[1], MIX: '原' }
   return rows.value.filter(r => labels[r.system]).map(r => ({ ...r, label: labels[r.system] }))
 })
 const cw = 10, rh = 7
@@ -35,7 +36,7 @@ function inspect(event) {
   const rank = Number.isFinite(p) ? ' · 第 ' + Math.round(p * 100) + ' 百分位' : ''
   showTip(event, '<b>' + escape(systems[i].system) + '</b> · ' + escape(tracks[j].artist) +
     ' – ' + escape(tracks[j].title) + '<br>' + props.metric + ' ' + value + rank +
-    '<br><span class="tip-muted">點格子選取歌曲和評分</span>')
+    '<br><span class="tip-muted">點格子選曲，同步更新所有圖</span>')
 }
 function pick(event) {
   const j = event.target.dataset.j
@@ -67,10 +68,11 @@ onBeforeUnmount(hideTip)
           </g>
         </g>
         <g pointer-events="none" fill="none">
-          <rect v-for="{ i } in rows.filter(r => selected.has(r.system))" :key="i"
-            :y="i * rh" :width="width" :height="rh" stroke="var(--select)" stroke-dasharray="4 3" />
           <g v-for="outer in [true, false]" :key="String(outer)" :stroke="outer ? 'white' : '#10233c'"
             :stroke-width="outer ? 2.8 : 1.2">
+            <rect v-for="{ i } in rows.filter(r => selected.has(r.system))" :key="i"
+              :y="i * rh" :width="width" :height="rh" vector-effect="non-scaling-stroke"
+              :stroke-width="baseline ? (outer ? 2.7 : 1.2) : (outer ? 1.9 : .8)" :stroke-dasharray="baseline ? null : '4 3'" />
             <rect v-if="column >= 0" vector-effect="non-scaling-stroke" :x="column * cw - .5" y="-.5"
               :height="height + 1" :width="cw + 1" rx="1.8" />
           </g>
