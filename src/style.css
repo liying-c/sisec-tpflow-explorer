@@ -136,3 +136,10 @@ dialog h3 { margin:15px 0 4px; }
   .selectors label { font-size:.8rem; }
   .selectors select { font-size:.8rem; padding:4px 6px; }
 }
+
+.metric-buttons { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); flex:1; }
+.metric-buttons button { padding:5px 4px; line-height:1.45; }
+.metric-buttons small { display:block; font-size:.75rem; font-weight:400; }
+@media (max-width:980px) {
+  .metric-buttons { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

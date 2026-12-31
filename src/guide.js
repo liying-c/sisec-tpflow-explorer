@@ -1,12 +1,18 @@
-// 圖 5 的閱讀順序與後端張量的指標索引各自獨立。
-export const QUESTIONS = {
-  SIR: '伴奏去得乾淨嗎？',
-  SAR: '分離時產生的怪聲少嗎？',
-  SDR: '整體像原本的人聲嗎？',
-  ISR: '人聲的左右位置準嗎？',
+// 所有讀圖方式共用同一份對照。圖表順序與評測資料的原始索引各自獨立。
+// 正式名稱見 sigsep/sigsep-mus-eval 的 museval/metrics.py（BSS Eval v4）。
+export const METRIC_INFO = {
+  SIR: { label:'去除伴奏', plain:'伴奏去得乾淨', term:'Source to Interference Ratio',
+    detail:'取出的人聲裡還混著多少鼓、貝斯或其他伴奏？剩得越少，分數越高。' },
+  ISR: { label:'立體聲還原', plain:'人聲左右位置更準', term:'Source Image to Spatial Distortion Ratio',
+    detail:'例如原唱偏左，分離後還在同樣的位置嗎？左右聲道的分布越接近原本人聲，分數越高。' },
+  SDR: { label:'整體還原', plain:'更像原本的人聲', term:'Signal to Distortion Ratio',
+    detail:'把殘留伴奏、人聲失真和處理時多出的怪聲一起考慮，衡量整體和原本人聲有多接近。' },
+  SAR: { label:'避免怪聲', plain:'新增的怪聲少', term:'Sources to Artifacts Ratio',
+    detail:'分離時有沒有產生原本沒有的雜音或破碎聲？殘留的伴奏和新增的怪聲是兩回事。' },
 }
-export const LABELS = { SIR: '去除伴奏', ISR: '立體聲還原', SDR: '整體還原', SAR: '避免怪聲' }
-export const METRIC_ORDER = ['SIR', 'ISR', 'SDR', 'SAR']
+export const METRIC_ORDER = Object.keys(METRIC_INFO)
+export const LABELS = Object.fromEntries(METRIC_ORDER.map(m => [m, METRIC_INFO[m].label]))
+export const metricTitle = m => METRIC_INFO[m] ? LABELS[m] + ' ' + m : ''
 export const MIX_METRICS = ['SIR', 'SAR']
 export const EXAMPLES = ['little-chicago-s-finest-my-own', 'bks-bulldozer', 'am-contra-heart-peripheral']
 export const TOOLS = ['JY3', 'TAK1']
@@ -83,7 +89,7 @@ export function leader(a, b) {
 }
 
 export function compareSong(raw, id) {
-  return Object.fromEntries(Object.keys(QUESTIONS).map(metric => {
+  return Object.fromEntries(METRIC_ORDER.map(metric => {
     const [a, b] = TOOLS.map(system => raw(system, id, metric))
     return [metric, { a, b, mix: raw('MIX', id, metric), winner: leader(a, b) }]
   }))

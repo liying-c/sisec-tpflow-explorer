@@ -2,7 +2,16 @@
 
 1151 資料分析與視覺化應用期末專案。SiSEC 2018 的參賽團隊各自從同一首歌分離人聲，評測時用單獨的人聲軌當作答案。**MIX 是原本就有人聲和伴奏的完整混音**，直接拿它跟答案比較，就能知道完全沒做分離會得到什麼結果。這個專案使用公開評測分數，無須播放音訊。
 
-[GitHub Pages](https://liying-c.github.io/sisec-tpflow-explorer/) 顯示 master 已部署的版本。以下說明分割樹整合版，開發分支可以在本機執行。
+[GitHub Pages](https://liying-c.github.io/sisec-tpflow-explorer/) 會在 master 更新後自動部署。首頁先介紹評測方式，按「四項評分怎麼看？」或點圖上的指標名稱，就能核對白話說法、縮寫和正式術語。關閉說明會保留目前的選曲與分組。
+
+| 想比較什麼 | 圖上的指標 | 評分的意思 |
+| --- | --- | --- |
+| 伴奏去得乾淨 | 去除伴奏 SIR | 還有多少伴奏混在人聲裡 |
+| 人聲左右位置更準 | 立體聲還原 ISR | 人聲在左右聲道的分布有多接近原本人聲 |
+| 更像原本的人聲 | 整體還原 SDR | 把殘留伴奏、人聲失真與新增怪聲一起考慮 |
+| 新增的怪聲少 | 避免怪聲 SAR | 處理時多出了多少不自然的聲音 |
+
+正式術語見 [museval 評分定義](https://github.com/sigsep/sigsep-mus-eval/blob/master/museval/metrics.py)。
 
 ## 為什麼選中研院 JY3 和 Sony TAK1？
 

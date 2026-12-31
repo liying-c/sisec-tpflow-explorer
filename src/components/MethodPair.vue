@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, shallowRef } from 'vue'
 import { api } from '../api.js'
-import { LABELS, METHODS, TOOLS, methodName, methodSource, selectionEvidence } from '../guide.js'
+import { LABELS, metricTitle, METHODS, TOOLS, methodName, methodSource, selectionEvidence } from '../guide.js'
 import { CATEGORY } from '../series.js'
 
 const props = defineProps({ stage: Object, tools: Array, choices: Array, localPair: Boolean })
@@ -48,7 +48,7 @@ const choiceLabel = s => METHODS[s.system]?.name || s.system + ' · ' + CATEGORY
       </div>
     </div>
     <p v-if="demo && focusMetric" class="minor">
-      {{ evidence.size }} 種方法只用指定資料訓練。比較 {{ stage.tracks.length }} 首歌的中位數，<b :class="tools[0] === 'JY3' ? 'a' : 'b'">JY3</b> 的{{ LABELS[focusMetric.metric] }}分數最高，<b :class="tools[0] === 'TAK1' ? 'a' : 'b'">TAK1</b> 在其他三項最高。
+      {{ evidence.size }} 種方法只用指定資料訓練。比較 {{ stage.tracks.length }} 首歌的中位數，<b :class="tools[0] === 'JY3' ? 'a' : 'b'">JY3</b> 的{{ metricTitle(focusMetric.metric) }} 分數最高，<b :class="tools[0] === 'TAK1' ? 'a' : 'b'">TAK1</b> 在其他三項最高。
     </p>
     <p v-else-if="localPair" role="status" class="minor">原本的配對不全在目前範圍，暫時改用範圍內的版本。恢復原範圍就能再看原配對。</p>
     <p v-else-if="!demo" class="minor">目前使用自選配對。換方法時，分組和歌曲保持不變。</p>

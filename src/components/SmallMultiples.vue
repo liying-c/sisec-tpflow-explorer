@@ -1,15 +1,15 @@
 <script setup>
 import { computed } from 'vue'
 import { interpolateBlues } from 'd3'
-import { guideLayout, readingPairs, winnerName, LABELS, MIX_METRICS } from '../guide.js'
-import { PREFERENCES, tone } from '../partitions.js'
+import { guideLayout, readingPairs, winnerName, metricTitle, METRIC_INFO, MIX_METRICS } from '../guide.js'
+import { tone } from '../partitions.js'
 import ScoreMatrix from './ScoreMatrix.vue'
 
 const props = defineProps({
   stage: Object, groups: Array, mode: Number, tools: Array, metric: String, otherMetric: String,
   song: Object, scores: Object, heat: Boolean, hasMix: Boolean, showMix: Boolean, comparison: Object,
 })
-const emit = defineEmits(['pair','mix','track'])
+const emit = defineEmits(['pair','mix','track','explain'])
 const metricGroups = computed(() => props.mode === 2
   ? props.groups.map(n => n.idx[2].map(i => props.stage.metricKeys[i])) : [])
 const layout = computed(() => guideLayout(metricGroups.value))
@@ -36,10 +36,10 @@ const blocks = computed(() => order.value.map(m => {
 const message = computed(() => {
   if (props.showMix) {
     const result = m => rank(m, 'MIX') ? '排' + rankText(rank(m, 'MIX')) : '缺分'
-    return '原曲的「去除伴奏」' + result('SIR') + '，「避免怪聲」' + result('SAR') + '。'
+    return '原曲的「' + metricTitle('SIR') + '」' + result('SIR') + '，「' + metricTitle('SAR') + '」' + result('SAR') + '。'
   }
   if (!props.tools.every(Boolean)) return '這組不足兩種方法，請回到上層比較。'
-  const a = LABELS[props.metric], b = LABELS[props.otherMetric]
+  const a = metricTitle(props.metric), b = metricTitle(props.otherMetric)
   const { winner, second, changed } = current.value
   if (!b) return a + '的結果是' + winnerName(winner, props.tools) + '。'
   if (changed === null) return '這首歌有平手或缺分，無法判斷兩項是否由同一種方法領先。'
@@ -50,7 +50,7 @@ const message = computed(() => {
 const tip = computed(() => {
   if (props.showMix) return 'MIX 沒做分離，沒有因此多出的怪聲，伴奏卻全都還在。只看「避免怪聲」，就能把原曲當清唱嗎？'
   if (props.stage.systems.every(s => s.category === 'oracle')) return '這組沒有參賽方法。這裡用的是已知答案算出的參考版本。'
-  if (active.value?.key === 'across') return '橫看上排，左邊看伴奏還剩多少，右邊看人聲在左右聲道的分布有多接近原唱。'
+  if (active.value?.key === 'across') return '橫看上排，左邊的 SIR 看伴奏還剩多少，右邊的 ISR 看人聲的左右位置準不準。'
   if (active.value && layout.value.paired) return '直看同一欄。TPFlow 把這兩項分在一起，因為它們在不同方法和歌曲上的分數起伏相近。單曲仍可能有不同結果。'
   if (active.value && props.mode === 2) return '上下比較框內的兩項。圓點同色才代表同組。'
   if (active.value) return '上下比較框內的兩項。想知道哪些評分的分數起伏相似，可以在分組樹選「評分」。'
@@ -77,7 +77,7 @@ function setMetric(slot, m) {
         <div class="pick">
           <label v-for="(item,i) in selectedPair" :key="i">第 {{ i + 1 }} 項
             <select :value="item" @change="setMetric(i,$event.target.value)">
-              <option v-for="m in order" :key="m" :value="m">{{ LABELS[m] }}</option>
+              <option v-for="m in order" :key="m" :value="m">{{ metricTitle(m) }} · {{ METRIC_INFO[m].plain }}</option>
             </select>
           </label>
         </div>
@@ -92,8 +92,12 @@ function setMetric(slot, m) {
         :class="{ chosen: !showMix && selectedPair.includes(block.m), separate: !showMix && !active && selectedPair.includes(block.m) }">
         <h3>
           <i v-if="block.tone" class="dot" :style="{ '--tone':block.tone }"></i>
-          {{ LABELS[block.m] }} <small>{{ block.m }}</small>
-          <span>{{ PREFERENCES[block.m] }}</span>
+          <button class="metric-term" aria-haspopup="dialog" aria-controls="reading-guide"
+            :aria-label="metricTitle(block.m) + '，' + METRIC_INFO[block.m].plain + '，查看定義'"
+            @click="emit('explain',block.m)">
+            <strong>{{ metricTitle(block.m) }}</strong>
+            <span>{{ METRIC_INFO[block.m].plain }}</span>
+          </button>
         </h3>
         <ScoreMatrix v-if="heat" :stage="stage" :metric="block.m" :track="track" :color="color" :selected="selected"
           :tools="tools" :baseline="showMix && mixHere" @select-track="emit('track', $event)" />
@@ -136,8 +140,13 @@ function setMetric(slot, m) {
 .tile { min-width:0; border:1px solid var(--grid); padding:8px 12px; border-radius:8px; }
 .chosen { background:var(--tint); border-color:transparent; }
 .tile h3 { font-size:.91rem; display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-bottom:6px; }
-.tile h3 small, .tile h3 span { color:var(--text-secondary); font-weight:450; font-size:.74rem; }
-.tile h3 span { margin-left:auto; }
+.metric-term { flex:1; display:flex; align-items:baseline; flex-wrap:wrap; gap:1px 9px; text-align:left;
+  color:inherit; border:0; padding:0; background:none; font:inherit; }
+.metric-term strong { text-decoration:underline dotted var(--connector); text-underline-offset:3px; }
+.metric-term:hover strong, .metric-term:focus-visible strong { color:var(--accent); text-decoration-color:currentColor; }
+.metric-term span { color:var(--text-secondary); font-weight:450; font-size:.8rem; }
+.pick select { max-width:100%; }
+.pick label { min-width:0; }
 .rank-line { display:grid; grid-template-columns:64px minmax(0,1fr) 57px; gap:8px; font-size:.81rem; align-items:center; padding:1px 0; }
 .rank-line b { color:var(--bar); }
 .rank-line span { text-align:right; font-variant-numeric:tabular-nums; }
@@ -151,14 +160,15 @@ function setMetric(slot, m) {
   height:24px; width:24px; display:grid; place-items:center; font:700 1rem/1 system-ui; }
 .explanation { margin-top:3px; }
 @media (max-width:1080px) {
-  .tile h3 span { display:none; }
+  .tile h3 { align-items:baseline; }
+  .metric-term span { flex-basis:100%; }
   .paths button { font-size:.8rem; padding:4px 6px; }
 }
 @media (max-width:640px) {
   .tiles { gap:8px; }
   .tile { padding:7px 6px; }
   .tile h3 { font-size:.79rem; gap:4px; }
-  .tile h3 small { font-size:.66rem; }
+  .metric-term span { font-size:.71rem; }
   .rank-line { font-size:.7rem; grid-template-columns:36px minmax(0,1fr) max-content; gap:3px; line-height:1.8; }
   .rank-line span { min-width:39px; white-space:nowrap; font-size:.66rem; letter-spacing:-.04em; }
   .focused .original { margin-inline:-2px; padding-inline:2px; }

@@ -1,6 +1,7 @@
 <script setup>
 // 底圖只跟著資料、指標與色階更新。換歌、切換讀法只移動上面的框。
 import { computed, onBeforeUnmount } from 'vue'
+import { metricTitle } from '../guide.js'
 import { showTip, moveTip, hideTip } from '../tooltip.js'
 
 const props = defineProps({
@@ -35,7 +36,7 @@ function inspect(event) {
   const value = Number.isFinite(db) ? db.toFixed(3) + ' dB' : '無資料'
   const rank = Number.isFinite(p) ? ' · 第 ' + Math.round(p * 100) + ' 百分位' : ''
   showTip(event, '<b>' + escape(systems[i].system) + '</b> · ' + escape(tracks[j].artist) +
-    ' – ' + escape(tracks[j].title) + '<br>' + props.metric + ' ' + value + rank +
+    ' – ' + escape(tracks[j].title) + '<br>' + metricTitle(props.metric) + ' ' + value + rank +
     '<br><span class="tip-muted">點格子選曲，同步更新所有圖</span>')
 }
 function pick(event) {

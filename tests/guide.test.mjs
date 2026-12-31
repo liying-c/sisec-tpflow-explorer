@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { csvParse, median } from 'd3'
-import { EXAMPLES, TOOLS, compareSong, countChanges, guideLayout, leader, rankOf,
+import { EXAMPLES, TOOLS, METRIC_INFO, METRIC_ORDER, metricTitle, compareSong, countChanges, guideLayout, leader, rankOf,
   comparisonMetric, selectionEvidence, methodName, readingPairs, winnerName } from '../src/guide.js'
 
 const rows = csvParse(readFileSync(new URL('../public/data/scores_track.csv', import.meta.url), 'utf8'))
@@ -110,4 +110,20 @@ test('篩選、同分與缺值不會產生虛假的領先者或名次', () => {
   const missing = compareSong(() => NaN, '')
   const tie = compareSong(() => 2, '')
   assert.deepEqual(countChanges([missing, tie], 'SIR', 'SDR'), { changed: 0, total: 0 })
+})
+
+test('四張圖和自選評分共用同一組白話、指標與正式術語，缺少第二項時不顯示空代號', () => {
+  assert.deepEqual(METRIC_ORDER, ['SIR', 'ISR', 'SDR', 'SAR'])
+  for (const [code, label, plain, term] of [
+    ['SIR', '去除伴奏', '伴奏去得乾淨', 'Interference'],
+    ['ISR', '立體聲還原', '人聲左右位置更準', 'Spatial Distortion'],
+    ['SDR', '整體還原', '更像原本的人聲', 'Signal to Distortion'],
+    ['SAR', '避免怪聲', '新增的怪聲少', 'Artifacts'],
+  ]) {
+    assert.equal(metricTitle(code), label + ' ' + code)
+    assert.equal(METRIC_INFO[code].plain, plain)
+    assert.ok(METRIC_INFO[code].term.includes(term))
+    assert.ok(METRIC_INFO[code].detail)
+  }
+  assert.equal(metricTitle(null), '')
 })

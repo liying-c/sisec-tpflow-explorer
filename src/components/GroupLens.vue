@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { EXAMPLES, LABELS, winnerName } from '../guide.js'
+import { EXAMPLES, metricTitle, winnerName } from '../guide.js'
 import { tone } from '../partitions.js'
 
 const props = defineProps({
@@ -54,7 +54,7 @@ function playTrack(id) {
   <section class="lens">
     <template v-if="mode === 0 && !showMix">
       <h3>哪些版本的表現接近？</h3>
-      <p class="minor">每點一個版本。越靠右，這首歌在「{{ LABELS[metric] }}」的名次越前面。點組名比較組內的版本。</p>
+      <p class="minor">每點一個版本。越靠右，這首歌在「{{ metricTitle(metric) }}」的名次越前面。點組名比較組內的版本。</p>
       <div v-for="g in versions" :key="g.node.path" class="group-line" :style="{ '--tone': tone(g.node) }">
         <button class="group-label" @click="emit('select', g.node.path)"><i class="dot"></i><span>{{ label(g.node) }}</span><small>{{ g.items.length }} 個</small></button>
         <div class="dots">
@@ -88,10 +88,10 @@ function playTrack(id) {
           <thead>
             <tr>
               <th scope="col">點歌名看圖</th>
-              <template v-if="showMix"><th scope="col">去除伴奏</th><th scope="col">避免怪聲</th></template>
+              <template v-if="showMix"><th scope="col">{{ metricTitle('SIR') }}</th><th scope="col">{{ metricTitle('SAR') }}</th></template>
               <template v-else-if="tools.every(Boolean)">
-                <th scope="col">{{ LABELS[metric] }}</th>
-                <th v-if="paired" scope="col">{{ LABELS[otherMetric] }}</th>
+                <th scope="col">{{ metricTitle(metric) }}</th>
+                <th v-if="paired" scope="col">{{ metricTitle(otherMetric) }}</th>
               </template>
               <th v-else scope="col">演出者</th>
             </tr>

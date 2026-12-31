@@ -1,7 +1,7 @@
 <script setup>
 // 分群模型的摘要和偏差來自被勾選的節點。所有節點沿用同一個 0–100 刻度。
 import { ref, computed, watch } from 'vue'
-import { LABELS } from '../guide.js'
+import { metricTitle } from '../guide.js'
 import { AXES, biggestGap, comparableSystems, tone } from '../partitions.js'
 const props = defineProps({
   stage: Object, profiles: Array, label: Function, tools: Array, song: Object, metric: String, mode: Number,
@@ -14,7 +14,7 @@ const scale = x => Math.max(0, Math.min(100, 100 * x)) + '%'
 function title(i) {
   if (axis.value === 0) return props.stage.systems[i].system === 'MIX' ? '原曲' : props.stage.systems[i].system
   if (axis.value === 1) return props.stage.tracks[i].title
-  return LABELS[props.stage.metrics[i]]
+  return metricTitle(props.stage.metrics[i])
 }
 const rows = computed(() => {
   const m = axis.value
@@ -90,7 +90,7 @@ const common = computed(() => rows.value.some(row => row.cells.every(Boolean)))
 <style scoped>
 .table-wrap { overflow:auto; max-height:310px; margin-top:8px; }
 thead th { position:sticky; top:0; background:var(--surface-1); z-index:1; }
-tbody th { width:100px; overflow-wrap:anywhere; }
+tbody th { width:127px; overflow-wrap:anywhere; }
 small { display:block; }
 tbody small { color:var(--accent); }
 button { font-size:.79rem; }

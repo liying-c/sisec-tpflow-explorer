@@ -2,8 +2,8 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { loadFrames } from './api.js'
 import { useExplorer } from './useExplorer.js'
-import { EXAMPLES, LABELS, MIX_METRICS, methodName } from './guide.js'
-import { PREFERENCES } from './partitions.js'
+import { EXAMPLES, LABELS, MIX_METRICS, METRIC_INFO, methodName, metricTitle } from './guide.js'
+import ReadingGuide from './components/ReadingGuide.vue'
 import { CATEGORIES } from './series.js'
 import { tip } from './tooltip.js'
 import PartitionTree from './components/PartitionTree.vue'
@@ -47,6 +47,7 @@ watch([view, track, stage], async ([v, id, data], prev, onCleanup) => {
   }
 }, { immediate: true })
 
+const guide = ref(null)
 const settings = ref(null), pending = ref([])
 function configure() {
   pending.value = stage.value.categories.slice()
@@ -91,7 +92,7 @@ function viewTab(next) {
         </nav>
       </div>
       <h1>去掉伴奏，還能保留人聲的立體感嗎？</h1>
-      <p>同一首歌，用兩種方法分離人聲，再用單獨的人聲軌當答案評分。<template v-if="!stage || hasMix">MIX 是未分離的原曲，人聲和伴奏都在。</template></p>
+      <ReadingGuide ref="guide" />
     </header>
     <p v-if="error" role="alert" class="notice">{{ error }} <button @click="reset">重新載入</button></p>
     <p v-if="!root && busy" role="status">正在讀取 50 首歌的人聲評分並分組…</p>
@@ -129,15 +130,17 @@ function viewTab(next) {
         </div>
         <SmallMultiples v-if="view === 'rank' || view === 'grid'" :stage="slice" :groups="groups" :mode="groupMode"
           :tools="tools" :metric="metric" :other-metric="otherMetric" :scores="scores" :song="song" :comparison="comparison"
-          :heat="view === 'grid'" :has-mix="hasMix" :show-mix="showMix" @mix="baseline = $event" @pair="choosePair" @track="chooseTrack" />
+          :heat="view === 'grid'" :has-mix="hasMix" :show-mix="showMix" @explain="guide.open($event)" @mix="baseline = $event" @pair="choosePair" @track="chooseTrack" />
         <div v-else-if="view === 'time'" class="time">
           <div class="choice">
             <strong>逐秒評分</strong>
-            <div class="choices">
-              <button v-for="m in visibleMetrics" :key="m" :aria-pressed="metric === m" @click="chooseMetric(m)">{{ LABELS[m] }}</button>
+            <div class="choices metric-buttons">
+              <button v-for="m in visibleMetrics" :key="m" :aria-pressed="metric === m" @click="chooseMetric(m)">
+                {{ metricTitle(m) }}<small>{{ METRIC_INFO[m].plain }}</small>
+              </button>
             </div>
           </div>
-          <p class="minor">線越高，這一秒的「{{ PREFERENCES[metric] }}」分數越好。拖曳選擇一段時間，雙擊還原。</p>
+          <p class="minor">線越高，這一秒的「{{ metricTitle(metric) }}」分數越好。拖曳可放大，雙擊還原。<button class="text-action" aria-haspopup="dialog" @click="guide.open(metric)">看評分定義</button></p>
           <Timeline v-if="frames" :frames="frames" :systems="rows" target="vocals" :metric="metric" :track-label="song.title" />
           <p v-else>{{ frameError ? '這首歌的逐秒資料無法載入，請換歌或切回名次。' : '讀取逐秒分數…' }}</p>
         </div>

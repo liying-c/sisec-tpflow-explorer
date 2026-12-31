@@ -4,9 +4,6 @@ import { EXAMPLES, LABELS, METRIC_ORDER, TOOLS, leader } from './guide.js'
 export const AXES = ['方法', '歌曲', '評分']
 export const UNITS = ['個版本', '首歌', '項評分']
 export { METRIC_ORDER }
-export const PREFERENCES = {
-  SIR: '伴奏剩得少', SAR: '分離多出的怪聲少', SDR: '整體更像原本人聲', ISR: '人聲的左右位置更準',
-}
 export const BRANCH_COLORS = ['var(--g1)', 'var(--g2)', 'var(--g3)', 'var(--g4)']
 export const tone = node => node.path ? BRANCH_COLORS[(Number(node.path.at(-1)) - 1) % 4] : 'var(--text-muted)'
 
