@@ -5,7 +5,7 @@ import { csvParse } from 'd3'
 import { TOOLS, EXAMPLES } from '../src/guide.js'
 import {
   biggestGap, encodeSplit, findNode, fullIndex, makeNode, nodesOf, pickTools, pickTrack, project,
-  replaceSplit, scoreTable, songExample, splitCode,
+  replaceSplit, scoreTable, splitCode,
 } from '../src/partitions.js'
 
 const stage = {
@@ -66,15 +66,18 @@ test('共同比較只選每組都有的項目，缺項、單組或相同數值�
   assert.equal(biggestGap([make(.501, .502), make(.5), make(null, .3)]), null)
 })
 
-test('只在選曲所在組找反例，平手、缺分和全勝組都不產生假反例', () => {
-  const group = (...wins) => ({ songs: wins.map((winner, i) => ({ track_id: i, winner })),
-    a: wins.filter(w => w === 'A').length, b: wins.filter(w => w === 'B').length })
-  const g = group('B', 'B', '=', null, 'A')
-  const example = songExample([g], 0)
-  assert.equal(example.wins, 2)
-  assert.equal(example.different.track_id, 4)
-  assert.equal(songExample([group('B','B'), g], 0).different, undefined)
-  for (const i of [2,3,5]) assert.equal(songExample([g], i), null)
+test('兩項評分逐首配對，分母只含本群兩項都有明確領先者的歌曲', () => {
+  const scores = scoreTable({ ...stage, raw:cube((i,j,k) => {
+    if (i !== 2) return 0
+    if (k === 1) return j === 1 ? 0 : 5
+    return j === 2 ? NaN : -1
+  }) })
+  const result = scores.winners([2,0,1], TOOLS, 'SIR','SAR')
+  assert.deepEqual(result.songs.map(s => s.changed), [null, true, null])
+  assert.deepEqual([result.total, result.changed], [1,1])
+  assert.equal(scores.winners([2,1], TOOLS, 'SIR','SAR').total, 0)
+  assert.equal(scores.winners(idx[1], TOOLS, 'SIR','SIR').total, 0)
+  assert.equal(scores.winners(idx[1], [null, 'TAK1'], 'SIR','SAR').total, 0)
 })
 
 test('真實逐曲原始分數可重現 My Own 的換人領先及全部 50 首的計數', () => {
@@ -88,6 +91,13 @@ test('真實逐曲原始分數可重現 My Own 的換人領先及全部 50 首�
     return value ? Number(value) : NaN
   })))
   const scores = scoreTable({ systems, tracks, metrics: stage.metrics, raw })
+  const indices = tracks.map((_,i) => i)
+  const common = scores.winners(indices, TOOLS, 'SIR', 'SAR')
+  assert.equal(common.total, 50)
+  assert.equal(common.changed, 17)
+  assert.equal(scores.winners(indices, TOOLS, 'SIR', 'ISR').changed, 33)
+  assert.equal(scores.winners(indices, ['TAK1','JY3'], 'SAR','SIR').changed, common.changed)
+  assert.deepEqual(EXAMPLES.map(id => common.songs.find(t => t.track_id === id).changed), [true,false,true])
   for (const [metric, expected, wins] of [['SIR', [14,5,29], [4,46]], ['SAR', [12,17,1], [17,33]]]) {
     const ranks = scores.ranking(EXAMPLES[0], metric)
     assert.deepEqual([...TOOLS, 'MIX'].map(s => ranks.get(s).rank), expected)

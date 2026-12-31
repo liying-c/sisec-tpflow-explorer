@@ -16,7 +16,7 @@ const metricIndex = computed(() => props.stage.metrics.indexOf(props.metric))
 const column = computed(() => props.stage.tracks.findIndex(t => t.track_id === props.track))
 const rows = computed(() => props.stage.systems.map(({ system }, i) => ({ system, i })))
 const marks = computed(() => {
-  const labels = { [props.tools[0]]: 'A', [props.tools[1]]: 'B', MIX: '原' }
+  const labels = { [props.tools[0]]: props.tools[0], [props.tools[1]]: props.tools[1], MIX: '原' }
   return rows.value.filter(r => labels[r.system]).map(r => ({ ...r, label: labels[r.system] }))
 })
 const cw = 10, rh = 7
@@ -97,7 +97,7 @@ svg { display: block; width: 100%; height: auto; overflow: visible; cursor: cros
   .matrix { --row-height: 4.5px; }
 }
 @media (max-width: 620px) {
-  .matrix { grid-template-columns: 25px minmax(0, 1fr); }
-  .row-tag { font-size: 10px; }
+  .matrix { grid-template-columns: 32px minmax(0, 1fr); }
+  .row-tag { font-size: 9px; }
 }
 </style>

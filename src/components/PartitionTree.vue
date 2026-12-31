@@ -4,7 +4,7 @@ import { AXES, UNITS, tone } from '../partitions.js'
 
 const props = defineProps({
   root: Object, nodes: Array, focus: Object, label: Function, busy: Boolean, compare: Array, profile: Boolean,
-  activeTrack: Number, activeMetric: Number, activeTools: Array,
+  activeTrack: Number, activeMetric: Number, activeTools: Array, tools: Array,
 })
 const emit = defineEmits(['select', 'split', 'undo', 'compare', 'restart'])
 const mode = ref(2), k = ref(2)
@@ -17,7 +17,7 @@ watch(() => props.focus, n => {
 const active = computed(() => props.root.mode)
 const explanation = [
   '分數起伏相似的版本放在一起。原曲也算一個版本。',
-  '把各工具表現相似的歌放在一起。點組名就能只看這些歌。',
+  '把各種方法表現相似的歌放在一起。點組名就能只看這些歌。',
   '看看哪些評分經常一起變高或變低。',
 ]
 const parent = n => props.nodes.find(p => p.path === n.path.slice(0, -1))
@@ -40,7 +40,7 @@ function contains(node) {
   const m = axis(node)
   if (m === 1) return node.idx[m].includes(props.activeTrack) ? '這首歌' : ''
   if (m === 2) return node.idx[m].includes(props.activeMetric) ? '這項評分' : ''
-  return props.activeTools.map((index, i) => node.idx[0].includes(index) ? 'AB'[i] : '').filter(Boolean).join('、')
+  return props.activeTools.map((index, i) => node.idx[0].includes(index) ? props.tools[i] : '').filter(Boolean).join('、')
 }
 function chooseAxis(m) {
   if (active.value === m) emit('select', '')
@@ -103,7 +103,7 @@ function chooseAxis(m) {
       <p v-for="r in summary.reductions" :key="r.mode" :class="{ chosen: r.mode === summary.mode }">
         按{{ AXES[r.mode] }}分　{{ (r.reduction * 100).toFixed(1) }}% {{ r.mode === summary.mode ? '（目前）' : '' }}
       </p>
-      <p>誤差指摘要跟實際分數的差距，跟工具分離人聲的好壞無關。</p>
+      <p>誤差指摘要跟實際分數的差距，跟分離人聲的好壞無關。</p>
     </details>
   </aside>
 </template>

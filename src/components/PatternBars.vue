@@ -44,7 +44,7 @@ const common = computed(() => rows.value.some(row => row.cells.every(Boolean)))
       <h2 v-else-if="profiles.length === 1">正在看「{{ label(profiles[0]) }}」。在分組樹多勾一組，就能並排比較。</h2>
       <h2 v-else-if="!common">這幾組沒有共同的{{ AXES[axis] }}。換個角度比較看看。</h2>
       <h2 v-else>各組共有的{{ AXES[axis] }}，估計值四捨五入後都相同。</h2>
-      <span>每欄是樹上打勾的一組。長條越長，這組的估計分數越高。點長條進入該組，看單曲名次。<template v-if="axis === 0">點參賽工具會把它換到 A。</template></span>
+      <span>每欄是樹上打勾的一組。長條越長，這組的估計分數越高。點長條進入該組，看單曲名次。<template v-if="axis === 0">點參賽方法會把它換到第一個比較位置。</template></span>
     </div>
     <div class="selectors">
       <div class="switch" role="group" aria-label="摘要維度">

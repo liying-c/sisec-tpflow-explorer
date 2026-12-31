@@ -9,6 +9,37 @@ export const LABELS = { SIR: '去除伴奏', SAR: '避免瑕疵', SDR: '整體�
 export const EXAMPLES = ['little-chicago-s-finest-my-own', 'bks-bulldozer', 'am-contra-heart-peripheral']
 export const TOOLS = ['JY3', 'TAK1']
 
+// 名稱、做法與資料聲明出自兩隊在 SiSEC 2018 提交的 description.md。
+export const METHODS = {
+  JY3: {
+    name: '中研院 JY3',
+    description: '中研院團隊用去噪自編碼器，讓模型從混有伴奏的音樂中重建人聲。重建時也能用到前面幾層保留的聲音細節。',
+  },
+  TAK1: {
+    name: 'Sony TAK1',
+    description: 'Sony 團隊把聲音分成不同頻段，結合前後時間的變化，分別估計人聲和樂器的成分，再把它們分開。模型名稱是 MMDenseLSTM。',
+  },
+}
+export const methodName = code => METHODS[code]?.name ?? (code === 'MIX' ? '原曲' : code)
+export const methodSource = code => 'https://github.com/sigsep/sigsep-mus-2018/blob/master/submissions/' + encodeURIComponent(code) + '/description.md'
+
+// anchor 已是整個測試集的各項中位數，與單曲名次和目前的 TPFlow 分支無關。
+export function selectionEvidence(anchor) {
+  const pool = anchor.filter(s => s.category === 'supervised')
+  const rows = Object.keys(LABELS).map(metric => {
+    const sorted = pool.filter(s => Number.isFinite(s[metric])).sort((a, b) => b[metric] - a[metric])
+    const leaders = sorted.filter(s => s[metric] === sorted[0][metric]).map(s => s.system)
+    return { metric, leaders, value: sorted[0]?.[metric], runner: sorted[1]?.system, second: sorted[1]?.[metric] }
+  })
+  const codes = [...new Set(rows.flatMap(r => r.leaders))]
+  const complete = rows.every(r => r.leaders.length === 1) && codes.length === 2
+  return { size: pool.length, rows, codes, complete }
+}
+
+export function comparisonMetric(metrics, current, preferred) {
+  return [preferred, 'SIR', 'SAR', ...metrics].find(m => m && m !== current && metrics.includes(m)) || null
+}
+
 // 上排保留兩個入門問題。只有分群結果真的能分成左右兩對時才畫直框。
 export function guideLayout(groups) {
   const top = ['SIR', 'SAR']

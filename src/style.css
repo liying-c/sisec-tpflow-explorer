@@ -134,7 +134,7 @@ dialog h3 { margin:15px 0 4px; }
   .finding { margin-block:12px; padding:8px; }
   .finding h2 { font-size:1rem; }
   .finding span { font-size:.8rem; }
-  .rank-row { grid-template-columns:66px minmax(0,1fr) 55px; gap:6px; font-size:.87rem; }
+  .rank-row { grid-template-columns:84px minmax(0,1fr) 55px; gap:6px; font-size:.81rem; }
   .rank-row small { display:block; margin:0; font-size:.69rem; line-height:1.1; }
   .rank-row strong { font-size:.82rem; }
   .rail { height:12px; }

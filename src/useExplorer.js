@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { api } from './api.js'
 import { CATEGORIES } from './series.js'
-import { EXAMPLES, TOOLS } from './guide.js'
+import { EXAMPLES, TOOLS, comparisonMetric } from './guide.js'
 import {
   METRIC_ORDER, comparableSystems, encodeSplit, findNode, fullIndex, groupName, makeNode, nodesOf,
   pickTools, pickTrack, project, replaceSplit, scoreTable, splitCode,
@@ -19,6 +19,7 @@ export function useExplorer() {
   const busy = ref(false), error = ref(''), info = ref('')
   const track = ref(q.get('t') || EXAMPLES[0])
   const metric = ref(q.get('m') || 'SIR')
+  const preferredMetric = ref(q.get('m2'))
   const preferred = ref(q.get('ab')?.split(',').slice(0, 2) || [...TOOLS])
   const view = ref(views.includes(q.get('v')) ? q.get('v') : location.hash === '#timeline' ? 'time' : 'rank')
   const focus = computed(() => findNode(root.value, path.value))
@@ -27,12 +28,13 @@ export function useExplorer() {
   const slice = computed(() => focus.value ? project(stage.value, focus.value) : null)
   const scores = computed(() => stage.value ? scoreTable(stage.value) : null)
   const visibleMetrics = computed(() => METRIC_ORDER.filter(m => slice.value?.metrics.includes(m)))
+  const otherMetric = computed(() => comparisonMetric(visibleMetrics.value, metric.value, preferredMetric.value))
   const song = computed(() => slice.value?.tracks.find(t => keyOf(t) === track.value))
   const groupMode = computed(() => focus.value?.mode ?? parent.value?.mode ?? 1)
   const groups = computed(() => focus.value?.children.length ? focus.value.children : [focus.value])
   const profiles = computed(() => compare.value.map(id => findNode(root.value, id)).filter(Boolean))
   const label = node => groupName(stage.value, node, node.path ? findNode(root.value, node.path.slice(0, -1)).mode : null)
-  // 分到其他工具的組時暫用組內成員。回上層就能找回原先的 A、B。
+  // 進入其他方法的分組時暫用組內成員。回上層就能找回原先配對。
   const toolChoices = computed(() => comparableSystems(slice.value?.systems || []))
   const tools = computed(() => pickTools(slice.value?.systems || [], preferred.value))
   const localPair = computed(() => tools.value.some((s, i) => s !== preferred.value[i]))
@@ -68,7 +70,12 @@ export function useExplorer() {
     info.value = ''
   }
   function chooseMetric(m) {
-    if (visibleMetrics.value.includes(m)) metric.value = m
+    if (!visibleMetrics.value.includes(m) || m === metric.value) return
+    if (m === otherMetric.value) preferredMetric.value = metric.value
+    metric.value = m
+  }
+  function chooseOtherMetric(m) {
+    if (visibleMetrics.value.includes(m) && m !== metric.value) preferredMetric.value = m
   }
   async function applySplit(stageData, tree, id, mode, k) {
     const node = findNode(tree, id)
@@ -114,6 +121,7 @@ export function useExplorer() {
       if (defaults) {
         track.value = EXAMPLES[0]
         metric.value = 'SIR'
+        preferredMetric.value = null
         view.value = 'rank'
         preferred.value = [...TOOLS]
       }
@@ -165,7 +173,7 @@ export function useExplorer() {
   function reset() {
     return load(allCategories, false, true)
   }
-  watch([root, path, compare, track, metric, preferred, view, busy], () => {
+  watch([root, path, compare, track, metric, preferredMetric, preferred, view, busy], () => {
     if (!root.value || busy.value) return
     const params = new URLSearchParams()
     params.set('p', encodeSplit(root.value) || 'none')
@@ -176,6 +184,7 @@ export function useExplorer() {
     if (view.value === 'profile') params.set('compare', compare.value.map(p => p || 'all').join(','))
     if (track.value) params.set('t', track.value)
     if (metric.value !== 'SIR') params.set('m', metric.value)
+    if (otherMetric.value && otherMetric.value !== comparisonMetric(visibleMetrics.value, metric.value)) params.set('m2', otherMetric.value)
     if (preferred.value.join() !== TOOLS.join()) params.set('ab', preferred.value.join())
     if (stage.value.categories.length !== allCategories.length) params.set('c', stage.value.categories.join())
     history.replaceState(null, '', location.pathname + '?' + params)
@@ -184,6 +193,6 @@ export function useExplorer() {
   return {
     stage, root, path, focus, nodes, groups, groupMode, label, select, split, undo, reset, load,
     compare, toggleCompare, profiles, slice, scores, view, track, song, metric, tools, visibleMetrics, toolChoices,
-    chooseMetric, chooseTool, chooseTrack, localPair, busy, error, info,
+    chooseMetric, chooseTool, chooseTrack, localPair, otherMetric, chooseOtherMetric, busy, error, info,
   }
 }

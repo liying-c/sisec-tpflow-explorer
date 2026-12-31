@@ -2,12 +2,13 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { loadFrames } from './api.js'
 import { useExplorer } from './useExplorer.js'
-import { EXAMPLES, LABELS, leader } from './guide.js'
+import { EXAMPLES, LABELS, leader, methodName } from './guide.js'
 import { PREFERENCES } from './partitions.js'
 import { CATEGORIES } from './series.js'
 import { tip } from './tooltip.js'
 import PartitionTree from './components/PartitionTree.vue'
 import GroupLens from './components/GroupLens.vue'
+import MethodPair from './components/MethodPair.vue'
 import SmallMultiples from './components/SmallMultiples.vue'
 import Timeline from './components/Timeline.vue'
 import PatternBars from './components/PatternBars.vue'
@@ -15,7 +16,7 @@ import PatternBars from './components/PatternBars.vue'
 const {
   stage, root, path, focus, nodes, groups, groupMode, label, select, split, undo, reset, load,
   compare, toggleCompare, profiles, slice, scores, view, track, song, metric, tools, visibleMetrics, toolChoices,
-  chooseMetric, chooseTool, chooseTrack, localPair, busy, error, info,
+  chooseMetric, chooseTool, chooseTrack, localPair, otherMetric, chooseOtherMetric, busy, error, info,
 } = useExplorer()
 const tabs = { rank: '看名次', time: '逐秒看', grid: '看所有格子', profile: '比較各組' }
 const examples = computed(() => EXAMPLES.map(id => slice.value.tracks.find(t => t.track_id === id)).filter(Boolean))
@@ -24,21 +25,20 @@ const activeSystems = computed(() => tools.value.map(name => stage.value.systems
 const inGroup = name => slice.value.systems.some(s => s.system === name)
 const rows = computed(() => [...tools.value, 'MIX'].flatMap((system, slot) => {
   if (!system || !ranks.value.has(system)) return []
-  const isOracle = stage.value.systems.find(s => s.system === system)?.category === 'oracle'
-  const name = system === 'MIX' ? '原曲' : (isOracle ? '參考 ' : '工具 ') + 'AB'[slot]
+  const name = methodName(system)
   return [{ system, name, slot, color: ['var(--a)', 'var(--b)', 'var(--mix)'][slot], ...ranks.value.get(system) }]
 }))
 const best = computed(() => leader(...tools.value.map(s => scores.value.raw(s, track.value, metric.value))))
 const result = computed(() => {
   if (best.value === '=') return '這一項，兩個版本平手。'
-  if (!best.value) return '這組沒有兩個可比較的工具。'
+  if (!best.value) return tools.value.every(Boolean) ? '這一項缺少分數。' : '這組沒有兩種可比較的方法。'
   const winner = rows.value[best.value === 'A' ? 0 : 1].name
-  const phrase = { SIR: '留下的伴奏比較少', SAR: '新添的怪聲比較少', SDR: '的結果更接近單獨錄下的人聲', ISR: '保留的人聲位置比較準' }
+  const phrase = { SIR: '留下的伴奏比較少', SAR: '新添的怪聲比較少', SDR: '更接近單獨錄下的人聲', ISR: '保留的人聲左右位置比較準' }
   return winner + ' ' + phrase[metric.value] + '。'
 })
 const lesson = computed(() => {
   if (tools.value.some(t => !t)) return '選回上層，或改看全部版本。'
-  if (toolChoices.value[0]?.category === 'oracle') return '這裡的 A、B 都利用了已知答案，僅供參考。'
+  if (toolChoices.value[0]?.category === 'oracle') return '這裡的兩個版本都利用了已知答案，僅供參考。'
   if (metric.value === 'SAR' && ranks.value.get('MIX')?.rank === 1) {
     return '原曲沒有加工，這項拿第一，伴奏卻全都還在。'
   }
@@ -103,14 +103,14 @@ function viewMetric(m) {
           <button :disabled="busy" @click="reset">回到範例</button>
         </nav>
       </div>
-      <h1>把歌變成清唱，哪個工具比較好？</h1>
-      <p>讓 A 和 B 兩個工具拿掉伴奏。用歌手單獨的人聲當答案，替兩個結果和沒處理的原曲打分數。</p>
+      <h1>把歌變成清唱，哪種方法比較好？</h1>
+      <p>同一首歌，用兩種方法拿掉伴奏。評測以單獨錄下的人聲為答案，原曲保留全部伴奏，供你對照。</p>
     </header>
     <p v-if="error" role="alert" class="notice">{{ error }} <button @click="reset">重新載入</button></p>
     <p v-if="!root && busy" role="status">正在讀取 50 首歌的人聲評分，找出表現相近的歌曲…</p>
     <div v-if="root" class="workspace" :aria-busy="busy">
       <PartitionTree id="groups" :nodes="nodes" :focus="focus" :root="root" :label="label"
-        :active-tools="activeSystems" :active-track="stage.tracks.findIndex(t => t.track_id === track)"
+        :active-tools="activeSystems" :tools="tools" :active-track="stage.tracks.findIndex(t => t.track_id === track)"
         :active-metric="stage.metrics.indexOf(metric)" :compare="compare" :profile="view === 'profile'" :busy="busy"
         @select="select" @split="split" @restart="restart" @undo="undo" @compare="toggleCompare">
         <p v-if="busy || info" class="notice" role="status">{{ busy ? '正在分組…' : info }}</p>
@@ -122,7 +122,7 @@ function viewMetric(m) {
           <span>只看「{{ label(focus) }}」</span>
           <button @click="select('')">回到全部</button>
         </div>
-        <p v-if="localPair" role="status" class="minor">這組改用組內的版本比較。A 是 {{ tools[0] || '空缺' }}，B 是 {{ tools[1] || '空缺' }}。</p>
+        <MethodPair v-if="view !== 'profile'" :stage="stage" :tools="tools" :choices="toolChoices" :local-pair="localPair" @choose="chooseTool" />
         <div class="choice">
           <strong>選一首歌</strong>
           <div class="choices">
@@ -153,11 +153,11 @@ function viewMetric(m) {
         </div>
         <div v-if="view === 'rank'" class="ranking">
           <div v-for="row in rows" :key="row.system" class="rank-row" :style="{ '--bar': row.color }">
-            <span><b>{{ row.name }}</b> <small>{{ row.system === 'MIX' ? '未處理' : row.system }}</small></span>
+            <span><b>{{ row.name }}</b><small v-if="row.system === 'MIX'">未處理</small></span>
             <div class="rail"><i v-if="row.rank" :style="{ width: (row.total - row.rank + 1) / row.total * 100 + '%' }"></i></div>
             <strong>{{ row.rank ? '第 ' + row.rank + ' 名' : '缺分' }}</strong>
           </div>
-          <p class="minor">這首歌有 {{ rows[0]?.total ?? 0 }} 個版本能比「{{ PREFERENCES[metric] }}」，這裡列出其中 {{ rows.length }} 個。長條越長，名次越前面。<template v-if="ranks.has('MIX') && !inGroup('MIX')">原曲是組外對照。</template></p>
+          <p class="minor"><template v-if="rows[0]?.total === 31">這首歌的 31 個版本一起排名，包含 25 個參賽版本、5 個參考版本和原曲。</template><template v-else>這首歌有 {{ rows[0]?.total ?? 0 }} 個版本能比「{{ PREFERENCES[metric] }}」。</template>長條越長，名次越前面。<template v-if="ranks.has('MIX') && !inGroup('MIX')">原曲是組外對照。</template></p>
         </div>
         <div v-else-if="view === 'time'" class="time">
           <p class="minor">線越高，這一秒的「{{ LABELS[metric] }}」分數越好。拖曳選擇一段時間，雙擊還原。</p>
@@ -170,16 +170,8 @@ function viewMetric(m) {
           :song="song" :metric="metric" :mode="groupMode" @pick="viewItem" />
 
         <details v-if="view !== 'profile'" class="tools">
-          <summary>換工具或查看原始分數</summary>
-          <div class="selectors">
-            <label v-for="(s,i) in tools" :key="i">工具 {{ 'AB'[i] }}
-              <select :value="s" :disabled="toolChoices.length < 2" @change="chooseTool(i, $event.target.value)">
-                <option v-if="!s" :value="null">無</option>
-                <option v-for="choice in toolChoices" :key="choice.system" :value="choice.system">{{ choice.system }}</option>
-              </select>
-            </label>
-          </div>
-          <p class="minor">工具代號來自評測資料。每列只比較同一項分數，單位為 dB，越高越好。</p>
+          <summary>查看這首歌的原始分數</summary>
+          <p class="minor">代號來自評測資料。每列只比較同一項分數，單位為 dB，越高越好。</p>
           <table>
             <thead><tr><th>〈{{ song.title }}〉</th><th v-for="row in rows" :key="row.system">{{ row.system }}</th></tr></thead>
             <tbody><tr v-for="m in visibleMetrics" :key="m">
@@ -189,7 +181,8 @@ function viewMetric(m) {
           </table>
         </details>
         <GroupLens v-if="view !== 'profile'" :stage="stage" :focus="focus" :groups="groups" :mode="groupMode" :label="label" :scores="scores"
-          :tools="tools" :song="song" :metric="metric" :ranks="ranks"
+          :tools="tools" :song="song" :metric="metric" :ranks="ranks" :other-metric="otherMetric"
+          @other-metric="chooseOtherMetric"
           @track="viewTrack" @metric="viewMetric" @select="select" @tool="usePoint" />
       </article>
     </div>
@@ -197,14 +190,14 @@ function viewMetric(m) {
     <dialog ref="settings" aria-labelledby="how-title">
       <template v-if="stage">
         <div class="masthead"><h2 id="how-title">這些結果從哪裡來？</h2><button @click="settings.close()">關閉</button></div>
-        <p>SiSEC 2018 提供 50 首歌的評分。這裡只看人聲。每首歌有 25 個參賽版本、5 個利用已知答案算出的參考版本，以及原曲 MIX。工具 A、B 預設是 JY3 和 TAK1。</p>
+        <p>SiSEC 2018 提供 50 首歌的評分。這裡只看人聲。每首歌有 25 個參賽版本、5 個利用已知答案算出的參考版本，以及原曲 MIX。範例比較中研院的 JY3 和 Sony 的 TAK1。</p>
         <h3>為什麼分在一起？</h3>
-        <p>以歌曲為例。把每首歌在不同工具、不同評分上的表現排在一起，TPFlow 會找出表現相似的歌。選一組可以再分，切到「比較各組」就能檢查它們像在哪裡。</p>
-        <p>分組看的是這批資料的全部版本。藍色 A 和橘色 B 只用來核對兩個版本的逐曲結果，灰色原曲不算勝場。樹上的圓點對應圖表裡的同一組。同組的歌也可能有不同工具勝出。</p>
+        <p>以歌曲為例。把每首歌在不同方法、不同評分上的表現排在一起，TPFlow 會找出表現相似的歌。選一組可以再分，切到「比較各組」就能檢查它們像在哪裡。</p>
+        <p>分組看的是這批資料的全部版本。藍色和橘色標出正在比較的兩種方法，灰色原曲留作對照。逐首比較時，若兩個標準分別由不同方法領先，就在那首歌上標「換」。換方法或評分不影響分組。</p>
         <details>
           <summary>分析方法與限制</summary>
           <p>系統 × 歌曲 × 評分構成三維資料。每項分數先各自換成全資料的百分位，缺值用 0.5 補入分群模型。用連續三次 rank-one 分解的加權向量做特徵，再沿指定維度做 k-means。各群分別重做 rank-one 摘要，呈現預測值和偏差。自動選擇使用誤差降幅，可能偏向項目較少的維度。</p>
-          <p>名次與勝負用原始逐曲分數，平手和缺分都不算勝場。評分是訊號量測，並不等同聽眾的偏好。若歌曲缺少人聲，這些指標也未必有聽覺意義。</p>
+          <p>名次與比較用原始逐曲分數，平手和缺分不計入「換」的分母。評分是訊號量測，並不等同聽眾的偏好。若歌曲缺少人聲，這些指標也未必有聽覺意義。</p>
         </details>
         <h3>納入哪些版本？</h3>
         <label v-for="c in CATEGORIES" :key="c.key" class="filter"><input type="checkbox" v-model="pending" :value="c.key"> {{ c.key === 'oracle' ? '原曲與五個參考版本' : c.name }}</label>

@@ -1,20 +1,25 @@
 <script setup>
-// 同一個分割結果的另一個讀法。歌曲用逐首勝負、工具用一維點圖、評分用並排比較。
+// 歌曲呈現兩項評分是否指向同一個方法，方法用一維點圖，評分用並排比較。
 import { computed } from 'vue'
-import { LABELS, guideLayout, leader } from '../guide.js'
-import { METRIC_ORDER, songExample, tone } from '../partitions.js'
+import { LABELS, guideLayout, leader, methodName } from '../guide.js'
+import { METRIC_ORDER, PREFERENCES, tone } from '../partitions.js'
 
 const props = defineProps({
   stage: Object, focus: Object, groups: Array, mode: Number, label: Function, scores: Object,
-  tools: Array, song: Object, metric: String, ranks: Map,
+  tools: Array, song: Object, metric: String, otherMetric: String, ranks: Map,
 })
-const emit = defineEmits(['track', 'select', 'metric', 'tool'])
+const emit = defineEmits(['track', 'select', 'metric', 'otherMetric', 'tool'])
 const canCompare = computed(() => props.tools.every(Boolean))
+const paired = computed(() => canCompare.value && !!props.otherMetric)
+const alternatives = computed(() => METRIC_ORDER.filter(m =>
+  m !== props.metric && props.focus.idx[2].includes(props.stage.metrics.indexOf(m))))
 const bySong = computed(() => props.groups.map(node => ({
-  node, ...props.scores.winners(node.idx[1], props.tools, props.metric),
+  node, ...props.scores.winners(node.idx[1], props.tools, props.metric, props.otherMetric),
 })))
-const count = computed(() => props.scores.winners(props.focus.idx[1], props.tools, props.metric))
-const example = computed(() => songExample(bySong.value, props.song.track_id))
+const allSongs = computed(() => bySong.value.flatMap(g => g.songs))
+const current = computed(() => allSongs.value.find(t => t.track_id === props.song.track_id))
+const total = computed(() => allSongs.value.filter(t => t.changed !== null).length)
+const changes = computed(() => allSongs.value.filter(t => t.changed).length)
 const groupMetrics = computed(() => props.groups.map(n => n.idx[2].map(i => props.stage.metrics[i])))
 const layout = computed(() => guideLayout(groupMetrics.value))
 const metricCards = computed(() => {
@@ -33,34 +38,45 @@ const versions = computed(() => props.groups.map(node => ({
     return { system, category, rank, position: rank ? (total - rank) / Math.max(1, total - 1) * 100 : null }
   }).filter(i => i.position !== null),
 })))
-const mark = winner => winner === '=' ? '平手' : winner ? winner + ' 領先' : '缺分'
+const mark = winner => winner === '=' ? '平手' : winner ? methodName(props.tools[winner === 'A' ? 0 : 1]) : '缺分'
+function describe(t) {
+  if (!canCompare.value) return t.title
+  const first = t.title + '，' + LABELS[props.metric] + ' ' + mark(t.winner)
+  return paired.value ? first + '，' + LABELS[props.otherMetric] + ' ' + mark(t.second) : first
+}
 </script>
 
 <template>
   <section class="lens">
     <template v-if="mode === 1">
       <div class="lens-head">
-        <h3>換一首歌也一樣嗎？</h3>
-        <div v-if="canCompare" class="tally">
-          <b class="a">A 贏 {{ count.a }} 首</b><b class="b">B 贏 {{ count.b }} 首</b>
-          <span v-if="count.other">未分勝負 {{ count.other }} 首</span>
+        <h3>{{ paired ? '換個標準，還會選同一種方法嗎？' : '這組有哪些歌？' }}</h3>
+        <strong v-if="paired" class="tally">{{ total ? total + ' 首中有 ' + changes + ' 首換了領先者' : '沒有可比較的歌曲' }}</strong>
+      </div>
+      <template v-if="paired && current">
+        <div class="duet">
+          <strong>〈{{ song.title }}〉</strong>
+          <span>{{ PREFERENCES[metric] }} → <b :class="current.winner?.toLowerCase()">{{ mark(current.winner) }}</b></span>
+          <span>
+            <select v-if="alternatives.length > 1" :value="otherMetric" aria-label="第二項比較標準" @change="emit('otherMetric', $event.target.value)">
+              <option v-for="m in alternatives" :key="m" :value="m">{{ PREFERENCES[m] }}</option>
+            </select>
+            <template v-else>{{ PREFERENCES[otherMetric] }}</template>
+            → <b :class="current.second?.toLowerCase()">{{ mark(current.second) }}</b>
+          </span>
         </div>
-      </div>
-      <div v-if="example" class="example">
-        {{ groups.length > 1 ? '跟這首歌同組的' : '目前的' }} {{ example.group.songs.length }} 首裡，<b :class="example.winner.toLowerCase()">{{ example.winner }} 贏了 {{ example.wins }} 首。</b>
-        <button v-if="example.different" class="text-action" @click="emit('track', example.different.track_id)">找一首 {{ example.other }} 贏的歌 →</button>
-        <button v-if="groups.length > 1" class="text-action" @click="emit('select', example.group.node.path)">只看這 {{ example.group.songs.length }} 首</button>
-      </div>
-      <p class="minor">{{ canCompare ? '每格一首歌，字母是這項評分較高的版本，外框標出選曲。' : '每格是一首歌。' }}點一格換歌，點組名只看這組。</p>
+        <p class="minor">每格一首歌。「換」表示兩項分數各有不同的方法領先，「·」表示同一種方法領先。<template v-if="total < allSongs.length">「–」是平手或缺分，不列入計算。</template>點格子換歌。</p>
+      </template>
+      <p v-else class="minor">每格是一首歌，點選就能查看名次。要比較兩個標準，請選擇至少包含兩項評分與兩種方法的分組。</p>
       <div v-for="g in bySong" :key="g.node.path" class="group-line" :style="{ '--tone': tone(g.node) }">
-        <button class="group-label" :aria-label="'只看' + label(g.node)" @click="emit('select', g.node.path)">
-          <i class="dot"></i><span>{{ label(g.node) }}</span><small>{{ g.songs.length }} 首</small>
+        <button class="group-label" :aria-label="'只看' + label(g.node)" :title="label(g.node)" @click="emit('select', g.node.path)">
+          <i class="dot"></i><span>{{ label(g.node) }}</span><small>{{ paired ? g.changed + ' / ' + g.total : g.songs.length + ' 首' }}</small>
         </button>
         <div class="song-cells">
-          <button v-for="t in g.songs" :key="t.track_id" :class="{ winA: t.winner === 'A', winB: t.winner === 'B' }"
-            :aria-pressed="song.track_id === t.track_id" :title="t.title + ' · ' + mark(t.winner)"
-            :aria-label="t.title + '，' + mark(t.winner)" @click="emit('track', t.track_id)">
-            {{ canCompare ? t.winner || '–' : '·' }}
+          <button v-for="t in g.songs" :key="t.track_id" :class="{ changed: paired && t.changed }"
+            :aria-pressed="song.track_id === t.track_id" :title="describe(t)"
+            :aria-label="describe(t)" @click="emit('track', t.track_id)">
+            {{ !paired || t.changed === false ? '·' : t.changed ? '換' : '–' }}
           </button>
         </div>
       </div>
@@ -73,23 +89,24 @@ const mark = winner => winner === '=' ? '平手' : winner ? winner + ' 領先' :
         <div class="dots">
           <button v-for="item in g.items" :key="item.system" :style="{ left: item.position + '%' }"
             :title="item.system + ' 第 ' + item.rank + ' 名'" :aria-label="item.system + ' 第 ' + item.rank + ' 名'"
-            :class="{ marker: tools.includes(item.system) || item.system === 'MIX' }"
+            :class="{ marker: tools.includes(item.system) || item.system === 'MIX', leftMethod: item.system === tools[0], rightMethod: item.system === tools[1] }"
             :disabled="item.category === 'oracle'" @click="emit('tool', item.system)">
-            {{ tools.includes(item.system) ? 'AB'[tools.indexOf(item.system)] : item.system === 'MIX' ? '原' : '' }}
+            {{ item.system === 'MIX' ? '原' : '' }}
+            <span v-if="tools.includes(item.system)" class="point-label">{{ item.system }}</span>
           </button>
         </div>
       </div>
-      <p class="minor">「原」是沒處理的版本。點一般工具的圓點，可換成工具 A。</p>
+      <p class="minor">「原」是沒處理的版本。點參賽方法的圓點，就能替換第一種方法。</p>
     </template>
     <template v-else>
-      <h3>換個評分，還是同一個工具贏嗎？</h3>
+      <h3>換個評分，還是同一種方法領先嗎？</h3>
       <p class="minor">{{ layout.paired ? '上排左右比「伴奏剩多少」和「多出多少怪聲」。上下兩項是電腦找出的相似評分。' : '同色圓點代表同一組評分。' }}點一項切換評分。</p>
       <div class="mini-grid" :class="{ paired: layout.paired }">
         <button v-for="card in metricCards" :key="card.metric" :aria-pressed="card.metric === metric"
           :style="{ '--tone': tone(card.node) }" @click="emit('metric', card.metric)">
           <span><i class="dot"></i>{{ LABELS[card.metric] }}</span>
           <strong v-if="canCompare">{{ mark(card.winner) }}</strong>
-          <small v-if="canCompare">組內歌曲　A 贏 {{ card.a }} 首 · B 贏 {{ card.b }} 首</small>
+          <small v-if="canCompare">組內領先曲數　{{ tools[0] }} {{ card.a }} 首 · {{ tools[1] }} {{ card.b }} 首</small>
         </button>
       </div>
     </template>
@@ -99,9 +116,10 @@ const mark = winner => winner === '=' ? '平手' : winner ? winner + ' 領先' :
 <style scoped>
 .lens { border-top:1px solid var(--grid); padding:16px 0 0; margin-top:15px; }
 .lens-head, .tally { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px 12px; }
-.tally { font-size:.84rem; }
-.example { margin-top:5px; font-size:.88rem; }
-.text-action { margin-right:6px; }
+.tally { font-size:.86rem; color:var(--accent); }
+.duet { display:flex; flex-wrap:wrap; align-items:center; gap:4px 15px; margin-block:7px; font-size:.88rem; }
+.duet span { color:var(--text-secondary); }
+.duet select { padding:3px 6px; font-size:.83rem; }
 .group-line { display:grid; grid-template-columns:164px minmax(0,1fr); align-items:center; gap:12px; margin-top:6px; }
 .group-label { display:flex; align-items:center; gap:6px; background:transparent; border-color:transparent;
   font-size:.8rem; text-align:left; padding:3px; }
@@ -109,14 +127,20 @@ const mark = winner => winner === '=' ? '平手' : winner ? winner + ' 領先' :
 .group-label span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .group-label small { white-space:nowrap; margin-left:auto; color:var(--text-secondary); font-size:.75rem; }
 .song-cells { display:flex; flex-wrap:wrap; gap:3px; }
-.song-cells button { width:clamp(16px,1.34vw,20px); height:22px; padding:0; font-weight:650; font-size:.68rem; border:0; border-radius:3px; }
-.winA { color:var(--a); background:var(--a-bg); }
-.winB { color:var(--b); background:var(--b-bg); }
+.song-cells button { width:clamp(16px,1.34vw,20px); height:22px; padding:0; font-weight:650; font-size:.68rem; border:0; border-radius:3px;
+  background:var(--surface-2); color:var(--text-muted); }
+.song-cells button.changed { background:var(--accent); color:var(--surface-1); }
 .song-cells button:is(:hover,:focus-visible,[aria-pressed=true]) { outline:2px solid var(--text-primary); outline-offset:1px; z-index:1; }
 .dots { position:relative; margin:0 12px; height:2px; background:var(--grid); }
 .dots button { position:absolute; top:50%; transform:translate(-50%, -50%); border-radius:50%;
   font-size:.62rem; width:10px; height:10px; background:var(--tone); padding:0; border:none; opacity:1; }
 .dots button.marker { height:18px; width:18px; color:var(--surface-1); background:var(--text-primary); z-index:1; }
+.group-line:has(.dots) { min-height:50px; }
+.dots button.leftMethod { background:var(--a); }
+.dots button.rightMethod { background:var(--b); }
+.point-label { position:absolute; left:50%; transform:translateX(-50%); font-weight:650; font-size:.71rem; }
+.leftMethod .point-label { bottom:100%; color:var(--a); }
+.rightMethod .point-label { top:100%; color:var(--b); }
 .dots button:hover { outline:2px solid var(--text-primary); outline-offset:2px; }
 .mini-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin-top:12px; }
 .mini-grid button { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:2px 4px; text-align:left; padding:7px 10px; }
@@ -126,8 +150,10 @@ const mark = winner => winner === '=' ? '平手' : winner ? winner + ' 領先' :
 .mini-grid.paired button { border-left:3px solid var(--tone); }
 @media(max-width:1100px) { .group-line { grid-template-columns:133px minmax(0,1fr); } }
 @media(max-width:650px) {
+  .duet strong { width:100%; }
+  .duet { align-items:baseline; flex-direction:column; }
   .group-line { grid-template-columns:1fr; gap:3px; margin:8px 0; }
-  .group-line:has(.dots) { margin-bottom:20px; gap:10px; }
+  .group-line:has(.dots) { margin-bottom:30px; gap:26px; }
   .song-cells button { width:22px; height:25px; }
 }
 </style>

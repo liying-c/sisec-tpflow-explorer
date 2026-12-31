@@ -60,11 +60,11 @@ function draw() {
   const [t0, t1] = x.domain()
   const ends = series.map(s => {
     const last = s.rows.filter(r => r.time <= t1 && r.time >= t0).at(-1)
-    return { system: s.name || s.system, y: last ? y(Math.max(y.domain()[0], last[props.metric])) : NaN }
+    return { system: s.system === 'MIX' ? '原曲' : s.system, color: s.color, y: last ? y(Math.max(y.domain()[0], last[props.metric])) : NaN }
   }).filter(d => Number.isFinite(d.y)).sort((a, b) => a.y - b.y)
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12   // 避免標籤重疊
   svg.append('g').selectAll('text').data(ends).join('text').attr('class', 'node-label')
-    .attr('x', W - MR + 6).attr('y', d => d.y + 4).text(d => d.system)
+    .attr('x', W - MR + 6).attr('y', d => d.y + 4).style('fill', d => d.color).text(d => d.system)
 
   // 十字線 + tooltip
   const cross = svg.append('line').attr('class', 'crosshair').attr('y1', MT).attr('y2', H - MB).style('display', 'none')

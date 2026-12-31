@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { csvParse, median } from 'd3'
-import { EXAMPLES, compareSong, countChanges, guideLayout, leader, rankOf } from '../src/guide.js'
+import { EXAMPLES, TOOLS, compareSong, countChanges, guideLayout, leader, rankOf,
+  comparisonMetric, selectionEvidence, methodName } from '../src/guide.js'
 
 const rows = csvParse(readFileSync(new URL('../public/data/scores_track.csv', import.meta.url), 'utf8'))
   .filter(row => row.target === 'vocals')
@@ -17,6 +18,40 @@ const raw = (system, track, metric) => {
 }
 const songs = [...byTrack.keys()].map(id => compareSong(raw, id))
 const layout = guideLayout([['SDR', 'SIR'], ['SAR', 'ISR']])
+
+test('由 50 首評分獨立驗證選例，限定同樣無額外資料的監督式方法', () => {
+  const systems = csvParse(readFileSync(new URL('../public/data/systems.csv', import.meta.url), 'utf8'))
+  const anchor = systems.map(system => ({
+    ...system, ...Object.fromEntries(layout.order.map(m => [m, median([...byTrack.keys()], t => raw(system.system, t, m))])),
+  }))
+  const evidence = selectionEvidence(anchor)
+  assert.equal(evidence.size, 13)
+  assert.equal(evidence.complete, true)
+  assert.deepEqual(evidence.codes.sort(), [...TOOLS].sort())
+  assert.deepEqual(evidence.rows.map(r => r.leaders), [['TAK1'],['TAK1'],['TAK1'],['JY3']])
+  const stereo = evidence.rows.find(r => r.metric === 'ISR')
+  assert.equal(stereo.runner, 'UHL2')
+  assert.equal((stereo.value - stereo.second).toFixed(4), '0.0165')
+  assert.deepEqual(TOOLS.map(methodName), ['中研院 JY3','Sony TAK1'])
+  assert.equal(methodName('UHL2'), 'UHL2')
+})
+
+test('只有四項皆有明確最高者且合計兩種方法時才使用雙方法說明', () => {
+  const a = { system:'a', category:'supervised', SIR:1, SAR:1, SDR:1, ISR:2 }
+  const b = { system:'b', category:'supervised', SIR:2, SAR:2, SDR:2, ISR:1 }
+  assert.equal(selectionEvidence([a,b]).complete, true)
+  assert.equal(selectionEvidence([a,{...b,ISR:2}]).complete, false)
+  assert.equal(selectionEvidence([a,{...b,category:'supervised+extra'}]).complete, false)
+  assert.equal(selectionEvidence([]).complete, false)
+})
+
+test('改比較標準時不重複同一項，子群只有一項時關閉跨項比較', () => {
+  assert.equal(comparisonMetric(layout.order, 'SIR'), 'SAR')
+  assert.equal(comparisonMetric(layout.order, 'SAR'), 'SIR')
+  assert.equal(comparisonMetric(layout.order, 'SIR','ISR'), 'ISR')
+  assert.equal(comparisonMetric(['SAR','ISR'], 'SAR','SIR'), 'ISR')
+  assert.equal(comparisonMetric(['SIR'], 'SIR','SIR'), null)
+})
 
 test('上排固定兩個問題，下排按實際分群配對，與群組回傳順序無關', () => {
   assert.deepEqual(layout, { order: ['SIR', 'SAR', 'SDR', 'ISR'], paired: true })

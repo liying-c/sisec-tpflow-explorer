@@ -1,11 +1,11 @@
 // 每個節點只存後端的全域索引和摘要。分割、聚焦和圖表都從同一棵樹取資料。
 import { EXAMPLES, LABELS, TOOLS, leader } from './guide.js'
 
-export const AXES = ['工具', '歌曲', '評分']
+export const AXES = ['方法', '歌曲', '評分']
 export const UNITS = ['個版本', '首歌', '項評分']
 export const METRIC_ORDER = ['SIR', 'SAR', 'SDR', 'ISR']
 export const PREFERENCES = {
-  SIR: '伴奏去得乾淨', SAR: '新增的怪聲少', SDR: '更像原本的人聲', ISR: '左右位置更準',
+  SIR: '伴奏去得乾淨', SAR: '新增的怪聲少', SDR: '更像原本的人聲', ISR: '人聲位置更準',
 }
 export const BRANCH_COLORS = ['var(--g1)', 'var(--g2)', 'var(--g3)', 'var(--g4)']
 export const tone = node => node.path ? BRANCH_COLORS[(Number(node.path.at(-1)) - 1) % 4] : 'var(--text-muted)'
@@ -91,17 +91,6 @@ export function pickTools(systems, preferred = TOOLS) {
   return pair
 }
 
-// 從選曲所在的分支找出可供核對的反例，保留實際的平手、缺分和全數勝出。
-export function songExample(groups, id) {
-  const group = groups.find(g => g.songs.some(t => t.track_id === id))
-  if (!group) return null
-  const { winner } = group.songs.find(t => t.track_id === id)
-  if (!['A', 'B'].includes(winner)) return null
-  const other = winner === 'A' ? 'B' : 'A'
-  const different = group.songs.find(t => t.winner === other)
-  return { group, winner, different, other, wins: winner === 'A' ? group.a : group.b }
-}
-
 export function pickTrack(tracks, requested, representative) {
   const ids = new Set(tracks.map(t => t.track_id))
   return [requested, ...EXAMPLES, representative, tracks[0]?.track_id].find(id => ids.has(id))
@@ -137,15 +126,20 @@ export function scoreTable(stage) {
       return [system, { rank, score, total: valid.length }]
     }))
   }
-  function winners(indices, tools, metric) {
+  function winners(indices, tools, metric, otherMetric = null) {
     const songs = indices.map(i => {
       const track = stage.tracks[i]
-      const winner = leader(...tools.map(s => raw(s, track.track_id, metric)))
-      return { ...track, winner }
+      const best = m => leader(...tools.map(s => raw(s, track.track_id, m)))
+      const winner = best(metric)
+      const second = otherMetric && otherMetric !== metric ? best(otherMetric) : null
+      const valid = [winner, second].every(w => w === 'A' || w === 'B')
+      return { ...track, winner, second, changed: valid ? winner !== second : null }
     })
     const a = songs.filter(t => t.winner === 'A').length
     const b = songs.filter(t => t.winner === 'B').length
-    return { songs, a, b, other: songs.length - a - b }
+    const total = songs.filter(t => t.changed !== null).length
+    const changed = songs.filter(t => t.changed).length
+    return { songs, a, b, other: songs.length - a - b, total, changed }
   }
   return { raw, ranking, winners }
 }
