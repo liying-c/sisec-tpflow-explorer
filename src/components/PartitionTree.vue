@@ -16,8 +16,8 @@ watch(() => props.focus, n => {
 }, { immediate: true })
 const active = computed(() => props.root.mode)
 const explanation = [
-  '分數起伏相似的版本放在一起。原曲也算一個版本。',
-  '把各種方法表現相似的歌放在一起。點組名就能只看這些歌。',
+  '把分數起伏相似的評測版本放在一起。原曲 MIX 也算一個評測版本。',
+  '把各評測版本得分相似的歌放在一起。點組名就能只看這些歌。',
   'TPFlow 把分數起伏相近的評分放在一起。選一組可以只看組內評分。',
 ]
 const parent = n => props.nodes.find(p => p.path === n.path.slice(0, -1))
@@ -116,7 +116,7 @@ function chooseAxis(m) {
 .diagnostic p { margin:6px 0; }
 .diagnostic .chosen { color:var(--accent); font-weight:650; }
 .switch { width: 100%; }
-.switch button { flex: 1; }
+.switch button { flex: 1; white-space: nowrap; }
 .aside-note, .refine p, .compare-note { color: var(--text-secondary); font-size: .83rem; line-height: 1.65; margin: 10px 0 14px; }
 .compare-note { color: var(--accent); }
 .branches { max-height: 425px; overflow: auto; padding: 3px; margin: 0 -3px; }

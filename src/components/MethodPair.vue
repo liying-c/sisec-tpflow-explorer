@@ -50,7 +50,7 @@ const choiceLabel = s => METHODS[s.system]?.name || s.system + ' · ' + CATEGORY
     <p v-if="demo && focusMetric" class="minor">
       {{ evidence.size }} 種方法只用指定資料訓練。比較 {{ stage.tracks.length }} 首歌的中位數，<b :class="tools[0] === 'JY3' ? 'a' : 'b'">JY3</b> 的{{ metricTitle(focusMetric.metric) }} 分數最高，<b :class="tools[0] === 'TAK1' ? 'a' : 'b'">TAK1</b> 在其他三項最高。
     </p>
-    <p v-else-if="localPair" role="status" class="minor">原本的配對不全在目前範圍，暫時改用範圍內的版本。恢復原範圍就能再看原配對。</p>
+    <p v-else-if="localPair" role="status" class="minor">原本的配對不全在目前範圍，暫時改用範圍內的評測版本。恢復原範圍就能再看原配對。</p>
     <p v-else-if="!demo" class="minor">目前使用自選配對。換方法時，分組和歌曲保持不變。</p>
     <dialog ref="dialog" aria-labelledby="about-methods">
       <div class="masthead">
@@ -80,7 +80,7 @@ const choiceLabel = s => METHODS[s.system]?.name || s.system + ' · ' + CATEGORY
           </table>
         </div>
         <p v-if="closePair?.runner">立體聲還原的前兩名只差 {{ (closePair.value - closePair.second).toFixed(4) }} dB。這是選例的依據，無法判斷聽眾能不能聽出差別。</p>
-        <p>這張表固定看全部歌曲。回到主畫面，名次只看所選歌曲，會把目前納入的版本一起排名。TPFlow 負責把表現相近的資料分組。</p>
+        <p>這張表固定看全部歌曲。回到主畫面，名次只看所選歌曲，會把目前納入的評測版本一起排名。TPFlow 負責把表現相近的資料分組。</p>
       </template>
     </dialog>
   </div>

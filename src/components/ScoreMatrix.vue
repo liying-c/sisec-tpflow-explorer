@@ -59,7 +59,7 @@ onBeforeUnmount(hideTip)
     <div class="plot">
       <svg preserveAspectRatio="none" :style="{ height: 'max(70px, calc(var(--row-height) * ' + rows.length + '))' }"
         :viewBox="[0, 0, width, height].join(' ')" role="img"
-        :aria-label="metric + ' 熱圖，每列一個系統，每欄一首歌'"
+        :aria-label="metric + ' 熱圖，每列一個評測版本，每欄一首歌'"
         @pointerover="inspect" @pointermove="moveTip" @pointerleave="hideTip" @click="pick">
         <g v-memo="[stage, metric, color]">
           <g v-for="(row, i) in stage.pct" :key="i" :transform="'translate(0,' + i * rh + ')'">

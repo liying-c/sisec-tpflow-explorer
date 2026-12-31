@@ -1,8 +1,8 @@
 // 每個節點只存後端的全域索引和摘要。分割、聚焦和圖表都從同一棵樹取資料。
 import { EXAMPLES, LABELS, METRIC_ORDER, TOOLS, leader } from './guide.js'
 
-export const AXES = ['方法', '歌曲', '評分']
-export const UNITS = ['個版本', '首歌', '項評分']
+export const AXES = ['評測版本', '歌曲', '評分']
+export const UNITS = [`個${AXES[0]}`, '首歌', '項評分']
 export { METRIC_ORDER }
 export const BRANCH_COLORS = ['var(--g1)', 'var(--g2)', 'var(--g3)', 'var(--g4)']
 export const tone = node => node.path ? BRANCH_COLORS[(Number(node.path.at(-1)) - 1) % 4] : 'var(--text-muted)'
@@ -107,7 +107,7 @@ export function biggestGap(rows) {
   return gap
 }
 
-// 單曲名次的參照範圍始終是「類別篩選後的全部版本」，切到小群仍可和原曲比較。
+// 單曲名次的參照範圍始終是「類別篩選後的全部評測版本」，切到小群仍可和原曲比較。
 export function scoreTable(stage) {
   const systems = new Map(stage.systems.map((s, i) => [s.system, i]))
   const tracks = new Map(stage.tracks.map((t, i) => [t.track_id, i]))

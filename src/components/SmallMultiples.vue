@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { interpolateBlues } from 'd3'
 import { guideLayout, readingPairs, winnerName, metricTitle, METRIC_INFO, MIX_METRICS } from '../guide.js'
-import { tone } from '../partitions.js'
+import { AXES, tone } from '../partitions.js'
 import ScoreMatrix from './ScoreMatrix.vue'
 
 const props = defineProps({
@@ -51,7 +51,7 @@ const tip = computed(() => {
   if (props.showMix) return 'MIX 沒做分離，沒有因此多出的怪聲，伴奏卻全都還在。只看「避免怪聲」，就能把原曲當清唱嗎？'
   if (props.stage.systems.every(s => s.category === 'oracle')) return '這組沒有參賽方法。這裡用的是已知答案算出的參考版本。'
   if (active.value?.key === 'across') return '橫看上排，左邊的 SIR 看伴奏還剩多少，右邊的 ISR 看人聲的左右位置準不準。'
-  if (active.value && layout.value.paired) return '直看同一欄。TPFlow 把這兩項分在一起，因為它們在不同方法和歌曲上的分數起伏相近。單曲仍可能有不同結果。'
+  if (active.value && layout.value.paired) return '直看同一欄。TPFlow 把這兩項分在一起，因為它們在不同評測版本和歌曲上的分數起伏相近。單曲仍可能有不同結果。'
   if (active.value && props.mode === 2) return '上下比較框內的兩項。圓點同色才代表同組。'
   if (active.value) return '上下比較框內的兩項。想知道哪些評分的分數起伏相似，可以在分組樹選「評分」。'
   return props.otherMetric ? '框起來的是你選的兩項評分。選其他讀法可以重新對照。' : '這個範圍只有一項評分。回到上層可以再選其他評分。'
@@ -112,13 +112,13 @@ function setMetric(slot, m) {
         <b>{{ active.arrow }}</b>
       </div>
     </div>
-    <p v-if="heat" class="minor">一列是一個版本，一欄是一首歌。藍色越深，這一項的百分位越高。<template v-if="mixHere">「原」是未分離的 MIX。</template>直框標出同一首歌，點格子選歌。</p>
-    <p v-else class="minor">長條越長，名次越前面。<template v-if="blocks[0]?.bars[0]?.total === 31">排名包含 25 個參賽版本、5 個參考版本和未分離的原曲 MIX。</template><template v-else>各項分開排名，只計入有分數的版本。</template></p>
-    <p v-if="hasMix && !mixHere" class="minor">原曲是組外對照，熱圖只顯示組內版本。{{ showMix && heat ? '可切回名次查看原曲。' : '' }}</p>
+    <p v-if="heat" class="minor">一列是一個評測版本，一欄是一首歌。藍色越深，這一項的百分位越高。<template v-if="mixHere">「原」是未分離的 MIX。</template>直框標出同一首歌，點格子選歌。</p>
+    <p v-else class="minor">長條越長，名次越前面。<template v-if="blocks[0]?.bars[0]?.total === 31">排名涵蓋 31 個評測版本，包括 25 個參賽版本、5 個參考版本和未分離的原曲 MIX。</template><template v-else>各項分開排名，只計入有分數的評測版本。</template></p>
+    <p v-if="hasMix && !mixHere" class="minor">原曲是組外對照，熱圖只顯示組內的評測版本。{{ showMix && heat ? '可切回名次查看原曲。' : '' }}</p>
     <p v-if="order.length === 4" class="minor explanation">
       <template v-if="layout.paired">為什麼排成四宮格？上排比較兩項要求，直欄對照 TPFlow 找出的兩組相似評分。圓點顏色對應分組樹。</template>
       <template v-else-if="mode === 2">這次分群無法排成兩對。圓點顏色標示實際分組，同一欄不一定同組。</template>
-      <template v-else>目前按照{{ mode === 1 ? '歌曲' : '方法' }}分組。要檢查直欄的兩項是否同組，請在分組樹選「評分」。</template>
+      <template v-else>目前按照{{ AXES[mode] }}分組。要檢查直欄的兩項是否同組，請在分組樹選「評分」。</template>
     </p>
   </section>
 </template>

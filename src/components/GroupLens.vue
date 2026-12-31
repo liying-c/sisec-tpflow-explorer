@@ -53,8 +53,8 @@ function playTrack(id) {
 <template>
   <section class="lens">
     <template v-if="mode === 0 && !showMix">
-      <h3>哪些版本的表現接近？</h3>
-      <p class="minor">每點一個版本。越靠右，這首歌在「{{ metricTitle(metric) }}」的名次越前面。點組名比較組內的版本。</p>
+      <h3>哪些評測版本的表現接近？</h3>
+      <p class="minor">每個點代表一個評測版本。越靠右，這首歌在「{{ metricTitle(metric) }}」的名次越前面。點組名就能比較組內的評測版本。</p>
       <div v-for="g in versions" :key="g.node.path" class="group-line" :style="{ '--tone': tone(g.node) }">
         <button class="group-label" @click="emit('select', g.node.path)"><i class="dot"></i><span>{{ label(g.node) }}</span><small>{{ g.items.length }} 個</small></button>
         <div class="dots">

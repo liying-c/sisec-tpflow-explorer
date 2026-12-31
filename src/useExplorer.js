@@ -38,7 +38,7 @@ export function useExplorer() {
   const groups = computed(() => focus.value?.children.length ? focus.value.children : [focus.value])
   const profiles = computed(() => compare.value.map(id => findNode(root.value, id)).filter(Boolean))
   const label = node => groupName(stage.value, node, node.path ? findNode(root.value, node.path.slice(0, -1)).mode : null)
-  // 進入其他方法的分組時暫用組內成員。回上層就能找回原先配對。
+  // 進入其他評測版本的分組時暫用組內成員。回上層就能找回原先配對。
   const toolChoices = computed(() => comparableSystems(slice.value?.systems || []))
   const tools = computed(() => pickTools(slice.value?.systems || [], preferred.value))
   const localPair = computed(() => tools.value.some((s, i) => s !== preferred.value[i]))
@@ -100,7 +100,7 @@ export function useExplorer() {
     error.value = info.value = ''
     try {
       const data = { ...await api.stage({ categories }), categories }
-      if (!data.ready) throw new Error('請至少保留三個版本。')
+      if (!data.ready) throw new Error('請至少保留三個評測版本。')
       const idx = fullIndex(data)
       let tree = makeNode({ idx, summary: await api.summary({ categories, idx }) })
       const preset = restore && splitCode(q.get('p'))

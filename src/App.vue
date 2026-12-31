@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, shallowRef, watch } from 'vue'
 import { loadFrames } from './api.js'
+import { UNITS } from './partitions.js'
 import { useExplorer } from './useExplorer.js'
 import { EXAMPLES, LABELS, MIX_METRICS, METRIC_INFO, methodName, metricTitle } from './guide.js'
 import ReadingGuide from './components/ReadingGuide.vue'
@@ -102,7 +103,7 @@ function viewTab(next) {
         :active-metrics="activeMetrics" :compare="compare" :profile="view === 'profile'" :busy="busy"
         @select="select" @split="split" @restart="restart" @undo="undo" @compare="toggleCompare">
         <p v-if="busy || info" class="notice" role="status">{{ busy ? '正在分組…' : info }}</p>
-        <p class="scope">目前範圍<br><strong>{{ slice.systems.length }} 個版本 · {{ slice.tracks.length }} 首歌 · {{ slice.metrics.length }} 項評分</strong></p>
+        <p class="scope">目前範圍<br><strong>{{ slice.systems.length }} {{ UNITS[0] }} · {{ slice.tracks.length }} {{ UNITS[1] }} · {{ slice.metrics.length }} {{ UNITS[2] }}</strong></p>
         <a class="mobile-link" href="#compare">看這組的結果 ↑</a>
       </PartitionTree>
       <article id="compare">
@@ -167,17 +168,17 @@ function viewTab(next) {
     <dialog ref="settings" aria-labelledby="how-title">
       <template v-if="stage">
         <div class="masthead"><h2 id="how-title">這些結果從哪裡來？</h2><button @click="settings.close()">關閉</button></div>
-        <p>SiSEC 2018 提供 50 首歌的評分。每首歌都有單獨的人聲軌可以當作答案。這裡把 25 個參賽版本、5 個利用答案算出的參考版本，還有完全沒做分離的原曲 MIX，都跟這條人聲軌比較。</p>
+        <p>SiSEC 2018 提供 50 首歌的評分。每首歌都有單獨的人聲軌可以當作答案。每首歌有 31 個評測版本，包含 25 個參賽版本、5 個用已知答案算出的參考版本，以及未分離的原曲 MIX。每個評測版本都跟這條人聲軌比較。</p>
         <p>「看原曲 MIX」可以先看什麼都不分離會得到幾分。改用橫看或直看時，原曲仍是對照，只比較兩種分離方法誰領先。</p>
         <h3>為什麼分在一起？</h3>
-        <p>以歌曲為例。把每首歌在不同方法、不同評分上的表現排在一起，TPFlow 會找出表現相似的歌。選一組可以再分，切到「比較各組」就能檢查它們像在哪裡。</p>
-        <p>分組看的是這批資料的全部版本。藍色和橘色標出正在比較的兩種方法，灰色原曲留作對照。橫讀上排，比較去伴奏與保留人聲的左右位置。直讀每一欄，檢查同組評分在單首歌上是否也由同一方法領先。改變讀法不會改變分組。</p>
+        <p>以歌曲為例。把每首歌在各個評測版本和各項評分上的表現排在一起，TPFlow 會找出表現相似的歌。選一組可以再分，切到「比較各組」就能檢查它們像在哪裡。</p>
+        <p>分組看的是這批資料的全部評測版本。藍色和橘色標出正在比較的兩種方法，灰色原曲留作對照。橫讀上排，比較去伴奏與保留人聲的左右位置。直讀每一欄，檢查同組評分在單首歌上是否也由同一方法領先。改變讀法不會改變分組。</p>
         <details>
           <summary>分析方法與限制</summary>
-          <p>系統 × 歌曲 × 評分構成三維資料。每項分數先各自換成全資料的百分位，缺值用 0.5 補入分群模型。用連續三次 rank-one 分解的加權向量做特徵，再沿指定維度做 k-means。各群分別重做 rank-one 摘要，呈現預測值和偏差。自動選擇使用誤差降幅，可能偏向項目較少的維度。</p>
+          <p>評測版本 × 歌曲 × 評分構成三維資料。每項分數先各自換成全資料的百分位，缺值用 0.5 補入分群模型。用連續三次 rank-one 分解的加權向量做特徵，再沿指定維度做 k-means。各群分別重做 rank-one 摘要，呈現預測值和偏差。自動選擇使用誤差降幅，可能偏向項目較少的維度。</p>
           <p>名次與比較用原始逐曲分數，平手和缺分不計入兩項皆能分出高下的歌曲數。評分是訊號量測，並不等同聽眾的偏好。若歌曲缺少人聲，這些指標也未必有聽覺意義。</p>
         </details>
-        <h3>納入哪些版本？</h3>
+        <h3>納入哪些評測版本？</h3>
         <label v-for="c in CATEGORIES" :key="c.key" class="filter"><input type="checkbox" v-model="pending" :value="c.key"> {{ c.key === 'oracle' ? '原曲與五個參考版本' : c.name }}</label>
         <button :disabled="!pending.length || busy" @click="filter">套用並重新分組</button>
       </template>
